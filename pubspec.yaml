@@ -1,0 +1,25 @@
+name: stray_animal_app
+description: ระบบบริหารจัดการข้อมูลและช่วยเหลือสัตว์จรจัดแบบมีส่วนร่วมผ่านโมบายแอปพลิเคชัน
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_map: ^8.1.1      # แผนที่ OpenStreetMap (ไม่ต้องใช้ API key)
+  latlong2: ^0.9.1         # พิกัด LatLng
+  geolocator: ^14.0.0      # ตำแหน่ง GPS ของผู้ใช้
+  image_picker: ^1.1.2     # ถ่ายรูป / เลือกรูปภาพ
+  image: ^4.2.0            # ประมวลผลภาพ (ระบบวิเคราะห์ความคล้ายคลึง)
+  google_fonts: ^6.2.1     # ฟอนต์ภาษาไทย (Prompt)
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

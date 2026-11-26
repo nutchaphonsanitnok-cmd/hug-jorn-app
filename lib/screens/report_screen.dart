@@ -1,0 +1,450 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+
+import '../data/app_store.dart';
+import '../models/models.dart';
+import '../services/location_service.dart';
+import '../theme.dart';
+import '../utils/format.dart';
+import '../widgets/common.dart';
+import 'home_shell.dart';
+import 'map_screen.dart' show statusColor;
+
+/// หน้าแจ้งข้อมูล: UC1 เพิ่มตำแหน่งสัตว์จรจัด / UC2 ประกาศสัตว์หาย
+class ReportScreen extends StatefulWidget {
+  const ReportScreen({super.key, this.onSaved});
+  final VoidCallback? onSaved;
+
+  @override
+  State<ReportScreen> createState() => _ReportScreenState();
+}
+
+class _ReportScreenState extends State<ReportScreen> {
+  int _mode = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const ScreenHeader(
+                    title: 'แจ้งข้อมูล',
+                    subtitle: 'ช่วยกันแจ้งเพื่อให้น้อง ๆ ได้รับความช่วยเหลือ'),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment(
+                          value: 0,
+                          icon: Icon(Icons.pets),
+                          label: Text('พบสัตว์จรจัด')),
+                      ButtonSegment(
+                          value: 1,
+                          icon: Icon(Icons.campaign_outlined),
+                          label: Text('สัตว์เลี้ยงหาย')),
+                    ],
+                    selected: {_mode},
+                    onSelectionChanged: (s) => setState(() => _mode = s.first),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _mode == 0
+                ? StrayReportForm(onSaved: widget.onSaved)
+                : const LostPetForm(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// UC1: เพิ่มตำแหน่งสัตว์จรจัด
+// =====================================================================
+class StrayReportForm extends StatefulWidget {
+  const StrayReportForm({super.key, this.onSaved});
+  final VoidCallback? onSaved;
+
+  @override
+  State<StrayReportForm> createState() => _StrayReportFormState();
+}
+
+class _StrayReportFormState extends State<StrayReportForm> {
+  final _store = AppStore.instance;
+  final _map = MapController();
+  final _desc = TextEditingController();
+  final _symptoms = TextEditingController();
+  bool _mapReady = false;
+
+  late LatLng _pin = _store.userLocation;
+  bool _pinConfirmed = false;
+  AnimalType _type = AnimalType.dog;
+  StrayStatus? _status;
+  Uint8List? _image;
+
+  @override
+  void dispose() {
+    _desc.dispose();
+    _symptoms.dispose();
+    super.dispose();
+  }
+
+  Future<void> _useCurrentLocation() async {
+    final loc = await LocationService.current();
+    if (!mounted) return;
+    if (loc == null) {
+      showSnack(context, 'ไม่สามารถระบุพิกัด GPS ได้ กรุณาแตะบนแผนที่แทน');
+      return;
+    }
+    _store.setUserLocation(loc);
+    setState(() => _pin = loc);
+    if (_mapReady) _map.move(loc, 17);
+  }
+
+  void _reset() {
+    setState(() {
+      _pin = _store.userLocation;
+      _pinConfirmed = false;
+      _type = AnimalType.dog;
+      _status = null;
+      _image = null;
+      _desc.clear();
+      _symptoms.clear();
+    });
+  }
+
+  void _save() {
+    // ตรวจสอบความครบถ้วนของข้อมูล (Form Validation ตามหัวข้อ 3.4.1)
+    final errors = <String>[
+      if (!_pinConfirmed) 'ยืนยันตำแหน่งบนแผนที่',
+      if (_image == null) 'อัปโหลดรูปภาพ',
+      if (_desc.text.trim().isEmpty) 'ระบุลักษณะของสัตว์',
+      if (_status == null) 'เลือกสถานะ/ระดับความรุนแรง',
+    ];
+    if (errors.isNotEmpty) {
+      showSnack(context, 'กรุณา${errors.join(', ')}');
+      return;
+    }
+
+    _store.addStray(StrayReport(
+      id: _store.newId('s'),
+      type: _type,
+      description: _desc.text.trim(),
+      symptoms: _symptoms.text.trim(),
+      status: _status!,
+      location: _pin,
+      reportedAt: DateTime.now(),
+      image: _image,
+    ));
+    showSnack(context, 'บันทึกตำแหน่งสัตว์จรจัดสำเร็จ ขอบคุณที่ช่วยเหลือ 🐾');
+    _reset();
+    widget.onSaved?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, kNavBarSpace),
+      children: [
+        const FieldLabel('1. ระบุตำแหน่งที่พบ (แตะบนแผนที่เพื่อย้ายหมุด)'),
+        SizedBox(
+          height: 220,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: FlutterMap(
+              mapController: _map,
+              options: MapOptions(
+                initialCenter: _pin,
+                initialZoom: 16,
+                backgroundColor: AppColors.mapWater,
+                onMapReady: () => _mapReady = true,
+                onTap: (_, latLng) => setState(() {
+                  _pin = latLng;
+                  _pinConfirmed = false;
+                }),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate:
+                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.example.stray_animal_app',
+                ),
+                MarkerLayer(markers: [
+                  Marker(
+                    point: _pin,
+                    width: 44,
+                    height: 44,
+                    alignment: Alignment.topCenter,
+                    child: const Icon(Icons.location_on,
+                        size: 44, color: AppColors.berry),
+                  ),
+                ]),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            TextButton.icon(
+              onPressed: _useCurrentLocation,
+              icon: const Icon(Icons.my_location, size: 18),
+              label: const Text('ตำแหน่งปัจจุบัน'),
+            ),
+            const Spacer(),
+            FilterChip(
+              selected: _pinConfirmed,
+              selectedColor: AppColors.green,
+              avatar: Icon(
+                  _pinConfirmed ? Icons.check_circle : Icons.circle_outlined,
+                  size: 18),
+              label: const Text('ยืนยันตำแหน่ง'),
+              onSelected: (v) => setState(() => _pinConfirmed = v),
+            ),
+          ],
+        ),
+        Text(
+          'พิกัด ${_pin.latitude.toStringAsFixed(5)}, ${_pin.longitude.toStringAsFixed(5)}',
+          style: const TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+        const FieldLabel('2. รูปภาพสัตว์จรจัด *'),
+        ImagePickBox(
+          bytes: _image,
+          label: 'ถ่ายรูป / อัปโหลดรูปภาพ',
+          onPicked: (b) => setState(() => _image = b),
+        ),
+        const FieldLabel('ประเภท'),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final t in AnimalType.values)
+              ChoiceChip(
+                label: Text(t.label),
+                selected: _type == t,
+                onSelected: (_) => setState(() => _type = t),
+              ),
+          ],
+        ),
+        const FieldLabel('ลักษณะ *'),
+        TextField(
+          controller: _desc,
+          decoration:
+              const InputDecoration(hintText: 'เช่น สีน้ำตาล ปลอกคอสีแดง'),
+        ),
+        const FieldLabel('อาการเบื้องต้น'),
+        TextField(
+          controller: _symptoms,
+          maxLines: 2,
+          decoration: const InputDecoration(
+              hintText: 'เช่น มีแผลที่ขา ผอม ไม่มีแรง (ถ้ามี)'),
+        ),
+        const FieldLabel('สถานะ / ระดับความรุนแรง *'),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final s in StrayStatus.values)
+              ChoiceChip(
+                label: Text(s.label),
+                selected: _status == s,
+                selectedColor: statusColor(s).withValues(alpha: 0.6),
+                onSelected: (_) => setState(() => _status = s),
+              ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        _FormButtons(onCancel: _reset, onSave: _save),
+      ],
+    );
+  }
+}
+
+// =====================================================================
+// UC2: เพิ่มข้อมูลการตามหาสัตว์หาย
+// =====================================================================
+class LostPetForm extends StatefulWidget {
+  const LostPetForm({super.key, this.onSaved});
+  final VoidCallback? onSaved;
+
+  @override
+  State<LostPetForm> createState() => _LostPetFormState();
+}
+
+class _LostPetFormState extends State<LostPetForm> {
+  final _store = AppStore.instance;
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _breed = TextEditingController();
+  final _place = TextEditingController();
+  final _contact = TextEditingController();
+  AnimalType _type = AnimalType.dog;
+  DateTime _lostAt = DateTime.now();
+  Uint8List? _image;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _breed, _place, _contact]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _reset() {
+    _formKey.currentState?.reset();
+    for (final c in [_name, _breed, _place, _contact]) {
+      c.clear();
+    }
+    setState(() {
+      _type = AnimalType.dog;
+      _lostAt = DateTime.now();
+      _image = null;
+    });
+  }
+
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _lostAt,
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      lastDate: DateTime.now(),
+    );
+    if (d != null) setState(() => _lostAt = d);
+  }
+
+  void _save() {
+    final valid = _formKey.currentState!.validate();
+    if (_image == null) {
+      showSnack(context, 'กรุณาอัปโหลดรูปภาพสัตว์');
+      return;
+    }
+    if (!valid) return;
+
+    _store.addLostPet(LostPet(
+      id: _store.newId('l'),
+      name: _name.text.trim(),
+      type: _type,
+      breed: _breed.text.trim(),
+      lostAt: _lostAt,
+      lastSeenPlace: _place.text.trim(),
+      contact: _contact.text.trim(),
+      image: _image,
+    ));
+    showSnack(context, 'ประกาศตามหาสัตว์หายเรียบร้อยแล้ว');
+    _reset();
+    widget.onSaved?.call();
+  }
+
+  String? _required(String? v) =>
+      (v == null || v.trim().isEmpty) ? 'กรุณากรอกข้อมูล' : null;
+
+  @override
+  Widget build(BuildContext context) {
+    return Form(
+      key: _formKey,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, kNavBarSpace),
+        children: [
+          const FieldLabel('รูปภาพสัตว์เลี้ยง *'),
+          ImagePickBox(
+            bytes: _image,
+            onPicked: (b) => setState(() => _image = b),
+          ),
+          const FieldLabel('ชื่อสัตว์เลี้ยง *'),
+          TextFormField(
+            controller: _name,
+            validator: _required,
+            decoration: const InputDecoration(hintText: 'เช่น ข้าวปั้น'),
+          ),
+          const FieldLabel('ประเภท'),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final t in AnimalType.values)
+                ChoiceChip(
+                  label: Text(t.label),
+                  selected: _type == t,
+                  onSelected: (_) => setState(() => _type = t),
+                ),
+            ],
+          ),
+          const FieldLabel('สายพันธุ์ *'),
+          TextFormField(
+            controller: _breed,
+            validator: _required,
+            decoration: const InputDecoration(hintText: 'เช่น ชิวาวา, ไทย'),
+          ),
+          const FieldLabel('วันที่หาย'),
+          OutlinedButton.icon(
+            onPressed: _pickDate,
+            icon: const Icon(Icons.calendar_today_outlined, size: 18),
+            label: Text(thaiDate(_lostAt)),
+          ),
+          const FieldLabel('สถานที่ที่เห็นล่าสุด *'),
+          TextFormField(
+            controller: _place,
+            validator: _required,
+            decoration:
+                const InputDecoration(hintText: 'เช่น หน้าเซเว่น ซอย 5'),
+          ),
+          const FieldLabel('เบอร์ติดต่อ *'),
+          TextFormField(
+            controller: _contact,
+            keyboardType: TextInputType.phone,
+            validator: (v) {
+              final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+              return digits.length < 9 ? 'เบอร์โทรไม่ถูกต้อง' : null;
+            },
+            decoration: const InputDecoration(hintText: '08x-xxx-xxxx'),
+          ),
+          const SizedBox(height: 24),
+          _FormButtons(onCancel: _reset, onSave: _save),
+        ],
+      ),
+    );
+  }
+}
+
+class _FormButtons extends StatelessWidget {
+  const _FormButtons({required this.onCancel, required this.onSave});
+  final VoidCallback onCancel;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(50),
+              foregroundColor: AppColors.brown,
+              side: const BorderSide(color: AppColors.border),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: onCancel,
+            child: const Text('ยกเลิก'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: FilledButton(onPressed: onSave, child: const Text('บันทึก')),
+        ),
+      ],
+    );
+  }
+}
