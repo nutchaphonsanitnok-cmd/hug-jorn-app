@@ -5,6 +5,7 @@ import '../models/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'adoption_form_screen.dart';
+import 'admin_portal_screen.dart';
 import 'foundation_admin_screen.dart';
 import 'home_shell.dart';
 import 'map_screen.dart' show distanceText;
@@ -189,7 +190,16 @@ class ProfileScreen extends StatelessWidget {
         return [
           _MenuTile(
             icon: Icons.admin_panel_settings_outlined,
-            title: 'จัดการข้อมูลมูลนิธิ',
+            title: 'เปิดหน้า Admin Portal (ระบบจัดการข้อมูล)',
+            subtitle:
+                'จัดการข้อมูลมูลนิธิ, เพิ่มมูลนิธิใหม่, ข้อมูลสัตว์ และผู้ใช้งาน',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const AdminPortalScreen())),
+          ),
+          const SizedBox(height: 8),
+          _MenuTile(
+            icon: Icons.list_alt_outlined,
+            title: 'รายการมูลนิธิในระบบ (แบบย่อ)',
             subtitle:
                 'ทั้งหมด ${store.foundations.length} แห่ง · อนุมัติแล้ว ${store.approvedFoundations.length}',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(
