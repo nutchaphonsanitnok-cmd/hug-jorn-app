@@ -42,9 +42,28 @@ class LostPetDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFFCFAF6),
+      extendBody: true,
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: PillNavBar(
+          items: const [
+            NavItem(Icons.map_outlined, 'แผนที่', AppColors.green),
+            NavItem(Icons.search, 'ตามหา', Color(0xFF8DC9D9)),
+            NavItem(Icons.add_box_outlined, 'แจ้งพบสัตว์', AppColors.green),
+            NavItem(Icons.favorite_border, 'หาบ้าน', AppColors.pink),
+            NavItem(Icons.account_circle_outlined, 'โปรไฟล์', AppColors.yellow),
+          ],
+          index: 1, // ไฮไลต์แท็บตามหาตามม็อกอัพ
+          onTap: (i) {
+            Navigator.of(context).maybePop();
+            AppStore.instance.setTab(i);
+          },
+        ),
+      ),
       body: SafeArea(
+        bottom: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

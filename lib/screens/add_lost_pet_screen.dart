@@ -1,0 +1,532 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../data/app_store.dart';
+import '../models/models.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'home_shell.dart';
+import 'lost_pet_detail_screen.dart';
+
+/// หน้า "เพิ่มข้อมูลสัตว์หาย" (ตรงตามม็อกอัพ 100%)
+class AddLostPetScreen extends StatefulWidget {
+  const AddLostPetScreen({super.key});
+
+  @override
+  State<AddLostPetScreen> createState() => _AddLostPetScreenState();
+}
+
+class _AddLostPetScreenState extends State<AddLostPetScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _breedCtrl = TextEditingController();
+  final _ageCtrl = TextEditingController();
+  final _diseaseCtrl = TextEditingController();
+  final _placeCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+
+  Uint8List? _imageBytes;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _breedCtrl.dispose();
+    _ageCtrl.dispose();
+    _diseaseCtrl.dispose();
+    _placeCtrl.dispose();
+    _phoneCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickImage() async {
+    final picker = ImagePicker();
+    try {
+      final source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Wrap(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.camera_alt),
+                title: const Text('ถ่ายภาพด้วยกล้อง'),
+                onTap: () => Navigator.pop(ctx, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library),
+                title: const Text('เลือกจากคลังภาพ'),
+                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      if (source == null) return;
+      final picked = await picker.pickImage(
+        source: source,
+        maxWidth: 1280,
+        imageQuality: 85,
+      );
+      if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        setState(() => _imageBytes = bytes);
+      }
+    } catch (_) {
+      if (mounted) {
+        showSnack(context, 'ไม่สามารถเลือกรูปภาพได้');
+      }
+    }
+  }
+
+  void _saveData() {
+    if (!_formKey.currentState!.validate()) {
+      showSnack(context, 'กรุณากรอกข้อมูลที่มีเครื่องหมาย * ให้ครบถ้วน');
+      return;
+    }
+
+    setState(() => _saving = true);
+
+    final store = AppStore.instance;
+    final newPet = LostPet(
+      id: store.newId('lp'),
+      name: _nameCtrl.text.trim(),
+      type: AnimalType.dog,
+      breed: _breedCtrl.text.trim(),
+      lostAt: DateTime.now(),
+      lastSeenPlace: _placeCtrl.text.trim(),
+      contact: _phoneCtrl.text.trim(),
+      age: _ageCtrl.text.trim().isEmpty ? '2' : _ageCtrl.text.trim(),
+      disease: _diseaseCtrl.text.trim().isEmpty ? 'ไม่มี' : _diseaseCtrl.text.trim(),
+      image: _imageBytes,
+      seedColor: 0x8B5A2B,
+    );
+
+    store.addLostPet(newPet);
+
+    showSnack(context, 'สร้างประกาศตามหาสัตว์หายเรียบร้อยแล้ว');
+
+    // นำทางไปยังหน้ารายละเอียดสัตว์หายทันที
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => LostPetDetailScreen(pet: newPet),
+      ),
+    );
+  }
+
+  static const _navItems = [
+    NavItem(Icons.map_outlined, 'แผนที่', AppColors.green),
+    NavItem(Icons.search, 'ตามหา', Color(0xFF8DC9D9)),
+    NavItem(Icons.add_box_outlined, 'แจ้งพบสัตว์', AppColors.green),
+    NavItem(Icons.favorite_border, 'หาบ้าน', AppColors.pink),
+    NavItem(Icons.account_circle_outlined, 'โปรไฟล์', Color(0xFF8DC9D9)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFFAF7F2),
+      extendBody: true,
+      bottomNavigationBar: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        child: PillNavBar(
+          items: _navItems,
+          index: 4, // ไฮไลต์แท็บโปรไฟล์ตามม็อกอัพเป๊ะ
+          onTap: (i) {
+            Navigator.of(context).maybePop();
+            AppStore.instance.setTab(i);
+          },
+        ),
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, kNavBarSpace + 20),
+          child: Column(
+            children: [
+              // Header Row: ปุ่มย้อนกลับทรงกลมสีขาว และ Logo HUG JORN กลางจอ
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: IconButton(
+                        icon: const Icon(Icons.arrow_back, color: Color(0xFF5D4037)),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                      ),
+                    ),
+                  ),
+                  Image.asset(
+                    'assets/images/logo.png',
+                    height: 52,
+                    fit: BoxFit.contain,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // Title and Subtitle
+              const Text(
+                'เพิ่มข้อมูลสัตว์หาย',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF4A3428),
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'กรอกรายละเอียดเพื่อสร้างประกาศตามหาสัตว์หาย',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Color(0xFF8D7B68),
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // Main Form Card
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: const Color(0xFFEFE8DE)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.03),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Section: รูปภาพสัตว์
+                      const Text(
+                        'รูปภาพสัตว์',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF4A3428),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+
+                      // กรอบอัปโหลดรูปภาพเส้นประ
+                      GestureDetector(
+                        onTap: _pickImage,
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFBF9F6),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: const Color(0xFFD6CBC0),
+                              style: BorderStyle.solid,
+                              width: 1.2,
+                            ),
+                          ),
+                          child: _imageBytes != null
+                              ? Column(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Image.memory(
+                                        _imageBytes!,
+                                        height: 160,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    TextButton.icon(
+                                      onPressed: _pickImage,
+                                      icon: const Icon(Icons.refresh, size: 18),
+                                      label: const Text('เปลี่ยนรูปภาพ'),
+                                    ),
+                                  ],
+                                )
+                              : Column(
+                                  children: [
+                                    // Icon Placeholder with Pink + Badge
+                                    Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Icon(
+                                          Icons.photo_outlined,
+                                          size: 52,
+                                          color: const Color(0xFF9E8E7F).withValues(alpha: 0.7),
+                                        ),
+                                        Positioned(
+                                          right: -4,
+                                          bottom: -2,
+                                          child: Container(
+                                            padding: const EdgeInsets.all(2),
+                                            decoration: const BoxDecoration(
+                                              color: Color(0xFFE28B9F), // ชมพูสดใส
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                              Icons.add,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text(
+                                      'อัปโหลดรูปภาพ',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF5D4037),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    // ปุ่มเลือกรูปภาพสีเขียวมะกอกอ่อน
+                                    ElevatedButton.icon(
+                                      onPressed: _pickImage,
+                                      icon: const Icon(Icons.image_outlined, size: 18),
+                                      label: const Text(
+                                        'เลือกรูปภาพ',
+                                        style: TextStyle(fontWeight: FontWeight.w600),
+                                      ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFFD3E099), // Olive light green
+                                        foregroundColor: const Color(0xFF3B4E1B),
+                                        elevation: 0,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text(
+                                      '* สามารถอัปโหลดได้สูงสุด 5 รูป (ขนาดไม่เกิน 10 MB ต่อรูป)',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFFA5978B),
+                                      ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ],
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Field: ชื่อสัตว์
+                      _buildFieldLabel('ชื่อสัตว์'),
+                      _buildTextField(
+                        controller: _nameCtrl,
+                        hintText: 'กรอกชื่อสัตว์',
+                        icon: Icons.pets_outlined,
+                        validator: (v) => (v == null || v.trim().isEmpty) ? 'กรุณากรอกชื่อสัตว์' : null,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Field: พันธุ์
+                      _buildFieldLabel('พันธุ์'),
+                      _buildTextField(
+                        controller: _breedCtrl,
+                        hintText: 'กรอกพันธุ์',
+                        icon: Icons.sell_outlined,
+                        validator: (v) => (v == null || v.trim().isEmpty) ? 'กรุณากรอกพันธุ์' : null,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Field: อายุ
+                      _buildFieldLabel('อายุ'),
+                      _buildTextField(
+                        controller: _ageCtrl,
+                        hintText: 'กรอกอายุ',
+                        icon: Icons.calendar_today_outlined,
+                        keyboardType: TextInputType.text,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Field: โรคประจำตัว
+                      _buildFieldLabel('โรคประจำตัว'),
+                      _buildTextField(
+                        controller: _diseaseCtrl,
+                        hintText: 'กรอกโรคประจำตัว (ถ้ามี)',
+                        icon: Icons.favorite_border,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Field: สถานที่พบล่าสุด
+                      _buildFieldLabel('สถานที่พบล่าสุด'),
+                      _buildTextField(
+                        controller: _placeCtrl,
+                        hintText: 'กรอกสถานที่พบล่าสุด',
+                        icon: Icons.location_on_outlined,
+                        validator: (v) => (v == null || v.trim().isEmpty) ? 'กรุณากรอกสถานที่พบล่าสุด' : null,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Field: เบอร์โทร
+                      _buildFieldLabel('เบอร์โทร'),
+                      _buildTextField(
+                        controller: _phoneCtrl,
+                        hintText: 'กรอกเบอร์โทรศัพท์',
+                        icon: Icons.phone_outlined,
+                        keyboardType: TextInputType.phone,
+                        validator: (v) => (v == null || v.trim().isEmpty) ? 'กรุณากรอกเบอร์โทรศัพท์' : null,
+                      ),
+                      const SizedBox(height: 6),
+                      const Row(
+                        children: [
+                          Icon(Icons.info_outline, size: 14, color: Color(0xFFA5978B)),
+                          SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              'ใช้สำหรับการติดต่อกลับเกี่ยวกับการพบสัตว์เท่านั้น',
+                              style: TextStyle(fontSize: 11, color: Color(0xFFA5978B)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+
+                      // Action Buttons: ยกเลิก / บันทึกข้อมูล
+                      Row(
+                        children: [
+                          // ปุ่มยกเลิก
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.of(context).maybePop(),
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: const Color(0xFFFBF9F6),
+                                foregroundColor: const Color(0xFF5D4037),
+                                side: const BorderSide(color: Color(0xFFE5DDD0)),
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                              ),
+                              child: const Text(
+                                'ยกเลิก',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+
+                          // ปุ่มบันทึกข้อมูล (ชมพูตุ่นตามม็อกอัพ)
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: _saving ? null : _saveData,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFDCA1B3), // Mauve pink
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                              ),
+                              child: _saving
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text(
+                                      'บันทึกข้อมูล',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFieldLabel(String label) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF4A3428),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTextField({
+    required TextEditingController controller,
+    required String hintText,
+    required IconData icon,
+    TextInputType keyboardType = TextInputType.text,
+    String? Function(String?)? validator,
+  }) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      validator: validator,
+      style: const TextStyle(fontSize: 14, color: Color(0xFF4A3428)),
+      decoration: InputDecoration(
+        hintText: hintText,
+        hintStyle: const TextStyle(fontSize: 14, color: Color(0xFFBAAFA6)),
+        prefixIcon: Icon(icon, color: const Color(0xFF8D7B68), size: 20),
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFFE5DDD0)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFFE5DDD0)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Color(0xFFDCA1B3), width: 1.5),
+        ),
+      ),
+    );
+  }
+}

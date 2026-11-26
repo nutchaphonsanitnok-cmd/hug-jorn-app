@@ -10,8 +10,8 @@ import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
+import 'add_lost_pet_screen.dart';
 import 'lost_pet_detail_screen.dart';
-import 'report_screen.dart';
 
 /// หน้าตามหาสัตว์หาย: อัปโหลดรูปเพื่อค้นหาจากภาพ
 class LostPetScreen extends StatefulWidget {
@@ -72,10 +72,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
 
   void _openLostPetForm() {
     Navigator.of(context).push(MaterialPageRoute(
-      builder: (ctx) => Scaffold(
-        appBar: AppBar(title: const Text('ประกาศตามหาสัตว์หาย')),
-        body: LostPetForm(onSaved: () => Navigator.pop(ctx)),
-      ),
+      builder: (_) => const AddLostPetScreen(),
     ));
   }
 
@@ -103,13 +100,44 @@ class _LostPetScreenState extends State<LostPetScreen> {
                     ),
                   ),
                   IconButton.filledTonal(
-                    tooltip: 'ประกาศสัตว์หาย',
+                    tooltip: 'เพิ่มข้อมูลสัตว์หาย',
                     onPressed: _openLostPetForm,
                     icon: const Icon(Icons.campaign_outlined),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              // แบนเนอร์เพิ่มข้อมูลสัตว์หาย
+              AppCard(
+                onTap: _openLostPetForm,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF3D0DC),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.campaign, color: AppColors.berry, size: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('เพิ่มข้อมูลสัตว์หาย / สร้างประกาศ',
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                          Text('กรอกรายละเอียดเพื่อสร้างประกาศตามหาน้อง',
+                              style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.muted),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
               ImagePickBox(
                 bytes: _query,
                 height: 110,

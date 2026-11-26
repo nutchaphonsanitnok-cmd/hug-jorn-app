@@ -5,6 +5,7 @@ import '../models/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'adoption_form_screen.dart';
+import 'add_lost_pet_screen.dart';
 import 'admin_portal_screen.dart';
 import 'foundation_admin_screen.dart';
 import 'home_shell.dart';
@@ -201,6 +202,14 @@ class ProfileScreen extends StatelessWidget {
             onPressed: () => _openRegisterPetDialog(context, store),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('ลงทะเบียนสัตว์เลี้ยงใหม่'),
+          ),
+          const SizedBox(height: 10),
+          _MenuTile(
+            icon: Icons.campaign_outlined,
+            title: 'เพิ่มข้อมูลสัตว์หาย / ประกาศตามหา',
+            subtitle: 'กรอกรายละเอียดเพื่อสร้างประกาศตามหาสัตว์หาย',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const AddLostPetScreen())),
           ),
           const SizedBox(height: 10),
         ];
