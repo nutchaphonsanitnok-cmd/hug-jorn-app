@@ -17,7 +17,9 @@ class LocationService {
         return null;
       }
 
-      final pos = await Geolocator.getCurrentPosition();
+      final pos = await Geolocator.getCurrentPosition(
+        timeLimit: const Duration(seconds: 8),
+      );
       return LatLng(pos.latitude, pos.longitude);
     } catch (_) {
       return null;

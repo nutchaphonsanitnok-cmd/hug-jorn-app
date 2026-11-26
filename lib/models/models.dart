@@ -160,6 +160,23 @@ class Foundation {
       );
 }
 
+/// ข้อมูลวงพื้นที่ความหนาแน่นของสัตว์จรจัด
+class DensityZone {
+  DensityZone({
+    required this.name,
+    required this.center,
+    required this.radiusMeters,
+    required this.densityLevel, // 'high' (ส้ม), 'medium' (เหลือง), 'low' (เขียว)
+    required this.animalCount,
+  });
+
+  final String name;
+  final LatLng center;
+  final double radiusMeters;
+  final String densityLevel;
+  final int animalCount;
+}
+
 /// ระบบลงทะเบียนสัตว์เลี้ยงของผู้ใช้ (ระบบที่ 7)
 /// ระบุอัตลักษณ์ด้วยรหัสประจำตัวสัตว์ ร่วมกับข้อมูลคุณลักษณะทางกายภาพและเลขไมโครชิป
 class UserPet {

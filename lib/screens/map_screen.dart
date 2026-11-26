@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' hide Path;
 
 import '../data/app_store.dart';
 import '../models/models.dart';
@@ -11,14 +11,16 @@ import '../utils/haversine.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
 
-Color statusColor(StrayStatus s) => switch (s) {
-      StrayStatus.normal => AppColors.green,
-      StrayStatus.injured => const Color(0xFFE5B53B),
-      StrayStatus.sick => const Color(0xFFE08A3C),
-      StrayStatus.urgent => const Color(0xFFD9534F),
+Color pinColor(StrayStatus s) => switch (s) {
+      StrayStatus.normal => const Color(0xFF8DA33C), // เขียวมะกอก
+      StrayStatus.injured => const Color(0xFFDCA432), // เหลืองทอง
+      StrayStatus.sick => const Color(0xFFE2843A), // ส้ม
+      StrayStatus.urgent => const Color(0xFFD9534F), // แดง
     };
 
-/// หน้าแผนที่: แสดงหมุดสัตว์จรจัดรอบตัวผู้ใช้
+Color statusColor(StrayStatus s) => pinColor(s);
+
+/// หน้าแผนที่: แสดงวงพื้นที่ความหนาแน่น + หมุดทรงมินิมอลตามดีไซน์
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
 
@@ -32,6 +34,7 @@ class _MapScreenState extends State<MapScreen> {
   bool _mapReady = false;
   String _query = '';
   StrayReport? _selected;
+  bool _showDensityZones = true;
 
   @override
   void initState() {
@@ -43,11 +46,14 @@ class _MapScreenState extends State<MapScreen> {
     final loc = await LocationService.current();
     if (!mounted) return;
     if (loc == null) {
-      if (!silent) showSnack(context, 'ไม่สามารถระบุพิกัด GPS ได้');
+      if (!silent) {
+        showSnack(context,
+            'ไม่สามารถระบุพิกัด GPS ได้ (ใช้พิกัดเริ่มต้น ม.รามคำแหง หัวหมาก)');
+      }
       return;
     }
     _store.setUserLocation(loc);
-    if (_mapReady) _map.move(loc, 16);
+    if (_mapReady) _map.move(loc, 15);
   }
 
   List<StrayReport> _visible() {
@@ -85,7 +91,7 @@ class _MapScreenState extends State<MapScreen> {
                     prefixIcon: Icon(Icons.search, color: AppColors.muted),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Expanded(child: _buildMap(strays)),
                 const SizedBox(height: 12),
                 if (focus != null) _StrayCard(report: focus),
@@ -98,6 +104,8 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Widget _buildMap(List<StrayReport> strays) {
+    final zones = _store.densityZones;
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: Stack(
@@ -116,57 +124,232 @@ class _MapScreenState extends State<MapScreen> {
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.example.stray_animal_app',
               ),
+
+              // 1. วงพื้นที่ความหนาแน่น (ส้ม = เยอะมาก/แออัด, เหลือง = กลางๆ, เขียว = น้อย)
+              if (_showDensityZones)
+                CircleLayer(
+                  circles: [
+                    for (final z in zones)
+                      CircleMarker(
+                        point: z.center,
+                        radius: z.radiusMeters,
+                        useRadiusInMeter: true,
+                        color: switch (z.densityLevel) {
+                          'high' =>
+                            const Color(0xFFE5884B).withValues(alpha: 0.32), // ส้ม
+                          'medium' =>
+                            const Color(0xFFF5D06F).withValues(alpha: 0.35), // เหลือง
+                          _ =>
+                            const Color(0xFF8BC34A).withValues(alpha: 0.28), // เขียว
+                        },
+                        borderColor: switch (z.densityLevel) {
+                          'high' => const Color(0xFFD67332),
+                          'medium' => const Color(0xFFDDAE27),
+                          _ => const Color(0xFF72A738),
+                        },
+                        borderStrokeWidth: 2.2,
+                      ),
+                  ],
+                ),
+
+              // 2. หมุดสัตว์จรจัด (ทรง Outline + จุดกึ่งกลาง ตามรูปที่ 3)
               MarkerLayer(
                 markers: [
+                  // หมุดตำแหน่งผู้ใช้ปัจจุบัน (จุดสีฟ้า)
                   Marker(
                     point: _store.userLocation,
                     width: 22,
                     height: 22,
                     child: Container(
                       decoration: BoxDecoration(
-                        color: Colors.blue,
+                        color: const Color(0xFF2196F3),
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white, width: 3),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black26, blurRadius: 4)
+                        ],
                       ),
                     ),
                   ),
+
+                  // หมุดสัตว์จรจัดตามแบบรูปที่ 3
                   for (final s in strays)
                     Marker(
                       point: s.location,
-                      width: 40,
-                      height: 40,
+                      width: 38,
+                      height: 38,
                       alignment: Alignment.topCenter,
-                      child: GestureDetector(
+                      child: OutlineMapPin(
+                        color: pinColor(s.status),
+                        isSelected: _selected == s,
                         onTap: () => setState(() => _selected = s),
-                        child: Icon(
-                          Icons.location_on,
-                          size: _selected == s ? 40 : 32,
-                          color: statusColor(s.status),
-                          shadows: const [
-                            Shadow(color: Colors.black26, blurRadius: 4)
-                          ],
-                        ),
                       ),
                     ),
                 ],
               ),
             ],
           ),
+
+          // แถบคำอธิบายสีความหนาแน่น (Legend) ด้านบนซ้าย
+          Positioned(
+            left: 10,
+            top: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: const [
+                  BoxShadow(
+                      color: Colors.black12, blurRadius: 4, offset: Offset(0, 2))
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _legendDot(const Color(0xFFE5884B), 'เยอะมาก (ส้ม)'),
+                  const SizedBox(width: 8),
+                  _legendDot(const Color(0xFFF5D06F), 'ปานกลาง (เหลือง)'),
+                  const SizedBox(width: 8),
+                  _legendDot(const Color(0xFF8BC34A), 'น้อย (เขียว)'),
+                ],
+              ),
+            ),
+          ),
+
+          // ปุ่มเครื่องมือด้านขวาล่าง: สลับวงพื้นที่ & ปักตำแหน่งฉัน
           Positioned(
             right: 10,
             bottom: 10,
-            child: FloatingActionButton.small(
-              heroTag: 'locate',
-              backgroundColor: Colors.white,
-              foregroundColor: AppColors.brown,
-              onPressed: _locate,
-              child: const Icon(Icons.my_location),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FloatingActionButton.small(
+                  heroTag: 'toggle_density',
+                  backgroundColor: _showDensityZones
+                      ? const Color(0xFFBED37F)
+                      : Colors.white,
+                  foregroundColor: AppColors.brown,
+                  tooltip: 'เปิด/ปิด วงพื้นที่ความหนาแน่น',
+                  onPressed: () =>
+                      setState(() => _showDensityZones = !_showDensityZones),
+                  child: const Icon(Icons.layers_outlined),
+                ),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(
+                  heroTag: 'locate',
+                  backgroundColor: Colors.white,
+                  foregroundColor: AppColors.brown,
+                  tooltip: 'ระบุตำแหน่งพิกัดของฉัน',
+                  onPressed: () => _locate(silent: false),
+                  child: const Icon(Icons.my_location),
+                ),
+              ],
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget _legendDot(Color color, String text) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 9,
+          height: 9,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(text,
+            style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: AppColors.brown)),
+      ],
+    );
+  }
+}
+
+/// หมุดแบบ Outline ตามรูปที่ 3 (หัวมน มีรูวงกลมตรงกลาง)
+class OutlineMapPin extends StatelessWidget {
+  const OutlineMapPin({
+    super.key,
+    required this.color,
+    this.isSelected = false,
+    this.onTap,
+  });
+
+  final Color color;
+  final bool isSelected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = isSelected ? 38.0 : 30.0;
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _OutlinePinPainter(color: color, isSelected: isSelected),
+        ),
+      ),
+    );
+  }
+}
+
+class _OutlinePinPainter extends CustomPainter {
+  _OutlinePinPainter({required this.color, required this.isSelected});
+  final Color color;
+  final bool isSelected;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // รูปร่างหมุดหยดน้ำ (Teardrop)
+    final path = Path();
+    path.moveTo(w / 2, h);
+    path.cubicTo(w * 0.12, h * 0.6, 0, h * 0.38, 0, h * 0.32);
+    path.arcToPoint(
+      Offset(w, h * 0.32),
+      radius: Radius.circular(w / 2),
+      clockwise: true,
+    );
+    path.cubicTo(w, h * 0.38, w * 0.88, h * 0.6, w / 2, h);
+    path.close();
+
+    if (isSelected) {
+      canvas.drawShadow(path, Colors.black45, 5, true);
+    }
+
+    // พื้นหลังสีขาวเพื่อไม่ให้เส้นถนนด้านล่างทะลุ
+    final fillPaint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.fill;
+    canvas.drawPath(path, fillPaint);
+
+    // เส้นขอบหมุด
+    final strokePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isSelected ? 3.0 : 2.2;
+    canvas.drawPath(path, strokePaint);
+
+    // จุดวงกลมตรงกลางตามแบบรูปที่ 3
+    final dotPaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(Offset(w / 2, h * 0.32), w * 0.16, dotPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _OutlinePinPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.isSelected != isSelected;
 }
 
 class _StrayCard extends StatelessWidget {
@@ -241,7 +424,7 @@ void showStrayDetail(BuildContext context, StrayReport r) {
             Wrap(spacing: 6, runSpacing: 6, children: [
               TagChip(r.type.label),
               TagChip(r.status.label,
-                  color: statusColor(r.status).withValues(alpha: 0.5)),
+                  color: pinColor(r.status).withValues(alpha: 0.5)),
               TagChip('ห่าง ${formatDistance(store.distanceTo(r.location))}'),
             ]),
             if (r.symptoms.isNotEmpty) ...[

@@ -41,7 +41,80 @@ class AppStore extends ChangeNotifier {
   void setUserLocation(LatLng loc) {
     userLocation = loc;
     hasRealLocation = true;
+    _reseedNear(loc);
     notifyListeners();
+  }
+
+  void _reseedNear(LatLng center) {
+    final now = DateTime.now();
+    strays.clear();
+    strays.addAll([
+      StrayReport(
+        id: _newId('s'),
+        type: AnimalType.dog,
+        description: 'สีน้ำตาล',
+        status: StrayStatus.normal,
+        location: LatLng(center.latitude + 0.0022, center.longitude + 0.0021), // ~350 เมตร
+        reportedAt: now.subtract(const Duration(minutes: 15)),
+      ),
+      StrayReport(
+        id: _newId('s'),
+        type: AnimalType.cat,
+        description: 'สีส้มลายเสือ',
+        symptoms: 'ขาหลังเจ็บ เดินกะเผลก',
+        status: StrayStatus.injured,
+        location: LatLng(center.latitude - 0.0035, center.longitude + 0.0028),
+        reportedAt: now.subtract(const Duration(hours: 2)),
+      ),
+      StrayReport(
+        id: _newId('s'),
+        type: AnimalType.dog,
+        description: 'สีดำ ปลอกคอแดง',
+        status: StrayStatus.normal,
+        location: LatLng(center.latitude + 0.0048, center.longitude - 0.0032),
+        reportedAt: now.subtract(const Duration(hours: 5)),
+      ),
+      StrayReport(
+        id: _newId('s'),
+        type: AnimalType.dog,
+        description: 'สีขาว',
+        symptoms: 'ผอมมาก มีแผลที่หลัง',
+        status: StrayStatus.sick,
+        location: LatLng(center.latitude - 0.0021, center.longitude - 0.0049),
+        reportedAt: now.subtract(const Duration(days: 1)),
+      ),
+    ]);
+  }
+
+  /// วงพื้นที่ความหนาแน่นตามที่ผู้ใช้ร้องขอ:
+  /// - เยอะมาก: สีส้ม (รัศมี 550 ม.)
+  /// - ปานกลาง: สีเหลือง (รัศมี 420 ม.)
+  /// - น้อย: สีเขียว (รัศมี 300 ม.)
+  List<DensityZone> get densityZones {
+    final c = userLocation;
+    return [
+      DensityZone(
+        name: 'พื้นที่แออัดสูง (พบสัตว์จำนวนมาก)',
+        center: LatLng(c.latitude + 0.0028, c.longitude + 0.0025),
+        radiusMeters: 550,
+        densityLevel: 'high',
+        animalCount: 14,
+      ),
+      DensityZone(
+        name: 'พื้นที่ความหนาแน่นปานกลาง',
+        center: LatLng(c.latitude - 0.0035, c.longitude + 0.0030),
+        radiusMeters: 420,
+        densityLevel: 'medium',
+        animalCount: 6,
+      ),
+      DensityZone(
+        name: 'พื้นที่ความหนาแน่นน้อย',
+        center: LatLng(c.latitude + 0.0050, c.longitude - 0.0038),
+        radiusMeters: 300,
+        densityLevel: 'low',
+        animalCount: 2,
+      ),
+    ];
   }
 
   void setRole(UserRole r) {
