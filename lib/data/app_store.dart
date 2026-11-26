@@ -22,6 +22,9 @@ class AppStore extends ChangeNotifier {
   bool hasRealLocation = false;
   UserRole role = UserRole.member;
 
+  AppUser? currentUser;
+  final List<AppUser> registeredUsers = [];
+
   final List<StrayReport> strays = [];
   final List<LostPet> lostPets = [];
   final List<AdoptionPet> adoptions = [];
@@ -31,6 +34,64 @@ class AppStore extends ChangeNotifier {
   int _counter = 0;
   String _newId(String prefix) =>
       '$prefix-${DateTime.now().millisecondsSinceEpoch}-${_counter++}';
+
+  // ------------------------------------------------------------- Authentication
+  String? login(String email, String password) {
+    final cleanEmail = email.trim().toLowerCase();
+    final user = registeredUsers.cast<AppUser?>().firstWhere(
+          (u) => u?.email.toLowerCase() == cleanEmail,
+          orElse: () => null,
+        );
+
+    if (user == null) {
+      return 'ไม่พบอีเมลนี้ในระบบ กรุณาตรวจสอบหรือลงทะเบียนใหม่';
+    }
+    if (user.password != password) {
+      return 'รหัสผ่านไม่ถูกต้อง';
+    }
+
+    currentUser = user;
+    role = user.role;
+    notifyListeners();
+    return null; // สำเร็จ
+  }
+
+  String? register({
+    required String name,
+    required String email,
+    required String password,
+    required UserRole userRole,
+    String phone = '',
+    String foundationName = '',
+  }) {
+    final cleanEmail = email.trim().toLowerCase();
+    final dup = registeredUsers.any((u) => u.email.toLowerCase() == cleanEmail);
+    if (dup) {
+      return 'อีเมลนี้ถูกลงทะเบียนใช้งานแล้ว';
+    }
+
+    final newUser = AppUser(
+      id: _newId('u'),
+      name: name.trim(),
+      email: cleanEmail,
+      password: password,
+      role: userRole,
+      phone: phone.trim(),
+      foundationName: foundationName.trim(),
+    );
+
+    registeredUsers.add(newUser);
+    currentUser = newUser;
+    role = newUser.role;
+    notifyListeners();
+    return null; // สำเร็จ
+  }
+
+  void logout() {
+    currentUser = null;
+    role = UserRole.member;
+    notifyListeners();
+  }
 
   void addUserPet(UserPet pet) {
     userPets.insert(0, pet);
@@ -356,5 +417,37 @@ class AppStore extends ChangeNotifier {
         physicalFeatures: 'สีส้ม หางม้วน ปลายหูดำ มีปานดำที่ลิ้น',
       ),
     ]);
+
+    registeredUsers.addAll([
+      AppUser(
+        id: _newId('u'),
+        name: 'คุณใจดี รักสัตว์',
+        email: 'user@hugjorn.com',
+        password: 'password123',
+        role: UserRole.member,
+        phone: '081-234-5678',
+      ),
+      AppUser(
+        id: _newId('u'),
+        name: 'สมศรี มีเมตตา',
+        email: 'foundation@hugjorn.com',
+        password: 'password123',
+        role: UserRole.foundation,
+        foundationName: 'มูลนิธิรักษ์น้องจร',
+        phone: '089-876-5432',
+      ),
+      AppUser(
+        id: _newId('u'),
+        name: 'ผู้ดูแลระบบ HUG JORN',
+        email: 'admin@hugjorn.com',
+        password: 'admin123',
+        role: UserRole.admin,
+        phone: '02-111-9999',
+      ),
+    ]);
+
+    // เข้าสู่ระบบเริ่มต้นด้วยผู้ใช้ตัวอย่าง
+    currentUser = registeredUsers.first;
+    role = currentUser!.role;
   }
 }

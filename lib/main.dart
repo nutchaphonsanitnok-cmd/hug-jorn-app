@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'data/app_store.dart';
+import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'theme.dart';
 
@@ -16,7 +18,14 @@ class StrayApp extends StatelessWidget {
       title: 'HUG JORN',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      home: const HomeShell(),
+      home: ListenableBuilder(
+        listenable: AppStore.instance,
+        builder: (context, _) {
+          return AppStore.instance.currentUser == null
+              ? const AuthScreen()
+              : const HomeShell();
+        },
+      ),
     );
   }
 }

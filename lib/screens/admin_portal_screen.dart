@@ -222,7 +222,10 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF8A7B6C))),
-            onTap: () => Navigator.pop(context),
+            onTap: () {
+              _store.logout();
+              Navigator.pop(context);
+            },
           ),
         ],
       ),

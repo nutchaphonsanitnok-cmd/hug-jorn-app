@@ -1,0 +1,483 @@
+import 'package:flutter/material.dart';
+
+import '../data/app_store.dart';
+import '../models/models.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+
+/// หน้าจอเข้าสู่ระบบและลงทะเบียนสมาชิก HUG JORN
+class AuthScreen extends StatefulWidget {
+  const AuthScreen({super.key, this.onSuccess});
+  final VoidCallback? onSuccess;
+
+  @override
+  State<AuthScreen> createState() => _AuthScreenState();
+}
+
+class _AuthScreenState extends State<AuthScreen> {
+  final _store = AppStore.instance;
+  bool _isLogin = true; // true = Login, false = Register
+
+  // Login controllers
+  final _loginEmailCtrl = TextEditingController(text: 'user@hugjorn.com');
+  final _loginPassCtrl = TextEditingController(text: 'password123');
+  bool _hideLoginPass = true;
+
+  // Register controllers
+  final _regNameCtrl = TextEditingController();
+  final _regEmailCtrl = TextEditingController();
+  final _regPhoneCtrl = TextEditingController();
+  final _regFoundationCtrl = TextEditingController();
+  final _regPassCtrl = TextEditingController();
+  final _regConfirmPassCtrl = TextEditingController();
+  UserRole _selectedRole = UserRole.member;
+  bool _hideRegPass = true;
+
+  @override
+  void dispose() {
+    _loginEmailCtrl.dispose();
+    _loginPassCtrl.dispose();
+    _regNameCtrl.dispose();
+    _regEmailCtrl.dispose();
+    _regPhoneCtrl.dispose();
+    _regFoundationCtrl.dispose();
+    _regPassCtrl.dispose();
+    _regConfirmPassCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submitLogin() {
+    final email = _loginEmailCtrl.text.trim();
+    final pass = _loginPassCtrl.text;
+
+    if (email.isEmpty || pass.isEmpty) {
+      showSnack(context, 'กรุณากรอกอีเมลและรหัสผ่าน');
+      return;
+    }
+
+    final err = _store.login(email, pass);
+    if (err != null) {
+      showSnack(context, err);
+      return;
+    }
+
+    showSnack(
+        context, 'ยินดีต้อนรับคุณ ${_store.currentUser?.name ?? ''} 🐾');
+    widget.onSuccess?.call();
+  }
+
+  void _submitRegister() {
+    final name = _regNameCtrl.text.trim();
+    final email = _regEmailCtrl.text.trim();
+    final phone = _regPhoneCtrl.text.trim();
+    final foundation = _regFoundationCtrl.text.trim();
+    final pass = _regPassCtrl.text;
+    final confirm = _regConfirmPassCtrl.text;
+
+    if (name.isEmpty || email.isEmpty || pass.isEmpty) {
+      showSnack(context, 'กรุณากรอกข้อมูลที่จำเป็น (*) ให้ครบถ้วน');
+      return;
+    }
+
+    if (!RegExp(r'^[\w.+-]+@[\w-]+(\.[\w-]+)+$').hasMatch(email)) {
+      showSnack(context, 'รูปแบบอีเมลไม่ถูกต้อง');
+      return;
+    }
+
+    if (pass.length < 6) {
+      showSnack(context, 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร');
+      return;
+    }
+
+    if (pass != confirm) {
+      showSnack(context, 'รหัสผ่านและการยืนยันรหัสผ่านไม่ตรงกัน');
+      return;
+    }
+
+    final err = _store.register(
+      name: name,
+      email: email,
+      password: pass,
+      userRole: _selectedRole,
+      phone: phone,
+      foundationName:
+          _selectedRole == UserRole.foundation ? foundation : '',
+    );
+
+    if (err != null) {
+      showSnack(context, err);
+      return;
+    }
+
+    showSnack(context, 'ลงทะเบียนสำเร็จ! ยินดีต้อนรับสู่ HUG JORN 🐾');
+    widget.onSuccess?.call();
+  }
+
+  void _fillQuickLogin(String email, String pass) {
+    setState(() {
+      _isLogin = true;
+      _loginEmailCtrl.text = email;
+      _loginPassCtrl.text = pass;
+    });
+    _submitLogin();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFFCFAF6),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // Logo + Greeting
+                  Hero(
+                    tag: 'app_logo',
+                    child: Image.asset(
+                      'assets/images/logo.png',
+                      height: 110,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.pets,
+                        size: 70,
+                        color: Color(0xFFBED37F),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'HUG JORN (ฮักจร)',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.brown,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'ระบบช่วยเหลือและจัดการข้อมูลสัตว์จรจัดแบบมีส่วนร่วม',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: Color(0xFF8A7B6C)),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Card Container
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: const Color(0xFFEBE5D8)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.04),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Toggle Tab: เข้าสู่ระบบ / ลงทะเบียน
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF5F1E9),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _toggleTab(
+                                  title: 'เข้าสู่ระบบ',
+                                  isActive: _isLogin,
+                                  onTap: () => setState(() => _isLogin = true),
+                                ),
+                              ),
+                              Expanded(
+                                child: _toggleTab(
+                                  title: 'ลงทะเบียนใหม่',
+                                  isActive: !_isLogin,
+                                  onTap: () =>
+                                      setState(() => _isLogin = false),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+
+                        // Form
+                        _isLogin ? _buildLoginForm() : _buildRegisterForm(),
+                      ],
+                    ),
+                  ),
+
+                  // Quick login buttons
+                  if (_isLogin) ...[
+                    const SizedBox(height: 20),
+                    const Text(
+                      '— หรือเลือกเข้าสู่ระบบด่วนสำหรับการทดสอบ —',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF8A7B6C)),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        _quickChip(
+                          icon: Icons.person_outline,
+                          label: 'สมาชิกทั่วไป',
+                          color: const Color(0xFF8BC34A),
+                          onTap: () => _fillQuickLogin(
+                              'user@hugjorn.com', 'password123'),
+                        ),
+                        _quickChip(
+                          icon: Icons.account_balance_outlined,
+                          label: 'เจ้าหน้าที่มูลนิธิ',
+                          color: const Color(0xFFF5D06F),
+                          onTap: () => _fillQuickLogin(
+                              'foundation@hugjorn.com', 'password123'),
+                        ),
+                        _quickChip(
+                          icon: Icons.admin_panel_settings_outlined,
+                          label: 'แอดมิน (Admin)',
+                          color: const Color(0xFFE3A4BD),
+                          onTap: () => _fillQuickLogin(
+                              'admin@hugjorn.com', 'admin123'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _toggleTab(
+      {required String title,
+      required bool isActive,
+      required VoidCallback onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isActive ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  )
+                ]
+              : null,
+        ),
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+            color: isActive ? AppColors.brown : const Color(0xFF8A7B6C),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------- Login Form
+  Widget _buildLoginForm() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _label('อีเมลเข้าสู่ระบบ'),
+        TextField(
+          controller: _loginEmailCtrl,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            hintText: 'example@email.com',
+            prefixIcon: Icon(Icons.email_outlined, size: 20),
+          ),
+        ),
+        _label('รหัสผ่าน'),
+        TextField(
+          controller: _loginPassCtrl,
+          obscureText: _hideLoginPass,
+          decoration: InputDecoration(
+            hintText: 'กรอกรหัสผ่านของคุณ',
+            prefixIcon: const Icon(Icons.lock_outline, size: 20),
+            suffixIcon: IconButton(
+              icon: Icon(
+                _hideLoginPass
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 20,
+              ),
+              onPressed: () =>
+                  setState(() => _hideLoginPass = !_hideLoginPass),
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(50),
+            backgroundColor: const Color(0xFFBED37F),
+            foregroundColor: AppColors.brown,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          onPressed: _submitLogin,
+          child: const Text('เข้าสู่ระบบ',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------- Register Form
+  Widget _buildRegisterForm() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _label('ชื่อ-นามสกุล *'),
+        TextField(
+          controller: _regNameCtrl,
+          decoration: const InputDecoration(
+            hintText: 'เช่น นายมานะ ใจดี',
+            prefixIcon: Icon(Icons.person_outline, size: 20),
+          ),
+        ),
+        _label('อีเมล *'),
+        TextField(
+          controller: _regEmailCtrl,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            hintText: 'yourname@email.com',
+            prefixIcon: Icon(Icons.email_outlined, size: 20),
+          ),
+        ),
+        _label('เบอร์โทรศัพท์'),
+        TextField(
+          controller: _regPhoneCtrl,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            hintText: '08x-xxx-xxxx',
+            prefixIcon: Icon(Icons.phone_outlined, size: 20),
+          ),
+        ),
+        _label('ประเภทบัญชีผู้ใช้ *'),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final r in UserRole.values)
+              ChoiceChip(
+                label: Text(r.label),
+                selected: _selectedRole == r,
+                selectedColor: const Color(0xFFBED37F),
+                onSelected: (_) => setState(() => _selectedRole = r),
+              ),
+          ],
+        ),
+        if (_selectedRole == UserRole.foundation) ...[
+          _label('ชื่อมูลนิธิ / องค์กรที่สังกัด *'),
+          TextField(
+            controller: _regFoundationCtrl,
+            decoration: const InputDecoration(
+              hintText: 'เช่น มูลนิธิช่วยเหลือสัตว์หัวหมาก',
+              prefixIcon: Icon(Icons.home_work_outlined, size: 20),
+            ),
+          ),
+        ],
+        _label('รหัสผ่าน *'),
+        TextField(
+          controller: _regPassCtrl,
+          obscureText: _hideRegPass,
+          decoration: InputDecoration(
+            hintText: 'กำหนดรหัสผ่าน (อย่างน้อย 6 ตัว)',
+            prefixIcon: const Icon(Icons.lock_outline, size: 20),
+            suffixIcon: IconButton(
+              icon: Icon(
+                _hideRegPass
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 20,
+              ),
+              onPressed: () =>
+                  setState(() => _hideRegPass = !_hideRegPass),
+            ),
+          ),
+        ),
+        _label('ยืนยันรหัสผ่าน *'),
+        TextField(
+          controller: _regConfirmPassCtrl,
+          obscureText: _hideRegPass,
+          decoration: const InputDecoration(
+            hintText: 'กรอกรหัสผ่านอีกครั้ง',
+            prefixIcon: Icon(Icons.lock_reset_outlined, size: 20),
+          ),
+        ),
+        const SizedBox(height: 24),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(50),
+            backgroundColor: const Color(0xFFE3A4BD), // สีชมพูนม
+            foregroundColor: AppColors.brown,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          onPressed: _submitRegister,
+          child: const Text('สมัครสมาชิกและเข้าสู่ระบบ',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        ),
+      ],
+    );
+  }
+
+  Widget _quickChip({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return ActionChip(
+      avatar: Icon(icon, size: 16, color: AppColors.brown),
+      label: Text(label,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      backgroundColor: color.withValues(alpha: 0.22),
+      side: BorderSide(color: color.withValues(alpha: 0.6)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      onPressed: onTap,
+    );
+  }
+
+  Widget _label(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 6),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF5A4D40),
+        ),
+      ),
+    );
+  }
+}

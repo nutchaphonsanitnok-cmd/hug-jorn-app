@@ -160,6 +160,27 @@ class Foundation {
       );
 }
 
+/// ข้อมูลบัญชีผู้ใช้งาน
+class AppUser {
+  AppUser({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.password,
+    required this.role,
+    this.phone = '',
+    this.foundationName = '',
+  });
+
+  final String id;
+  final String name;
+  final String email;
+  final String password;
+  final UserRole role;
+  final String phone;
+  final String foundationName;
+}
+
 /// ข้อมูลวงพื้นที่ความหนาแน่นของสัตว์จรจัด
 class DensityZone {
   DensityZone({

@@ -51,10 +51,11 @@ class ProfileScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('ผู้ใช้ทดลอง',
-                              style: TextStyle(
+                          Text(store.currentUser?.name ?? 'ผู้ใช้งาน HUG JORN',
+                              style: const TextStyle(
                                   fontSize: 17, fontWeight: FontWeight.w700)),
-                          Text(store.role.label,
+                          Text(
+                              '${store.currentUser?.email ?? ''} · ${store.role.label}',
                               style: const TextStyle(color: AppColors.muted)),
                         ],
                       ),
@@ -114,6 +115,23 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+              const SizedBox(height: 20),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  foregroundColor: const Color(0xFFD9534F),
+                  side: const BorderSide(color: Color(0xFFEAA2A0)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: () {
+                  store.logout();
+                  showSnack(context, 'ออกจากระบบเรียบร้อยแล้ว');
+                },
+                icon: const Icon(Icons.logout, size: 18),
+                label: const Text('ออกจากระบบ (Logout)',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
             ],
           );
         },
