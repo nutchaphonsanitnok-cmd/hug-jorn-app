@@ -48,10 +48,10 @@ class LostPetDetailScreen extends StatelessWidget {
         child: PillNavBar(
           items: const [
             NavItem(Icons.map_outlined, 'แผนที่', AppColors.green),
-            NavItem(Icons.search, 'ตามหา', Color(0xFF8DC9D9)),
+            NavItem(Icons.search, 'ตามหา', AppColors.yellow),
             NavItem(Icons.add_box_outlined, 'แจ้งพบสัตว์', AppColors.green),
             NavItem(Icons.favorite_border, 'หาบ้าน', AppColors.pink),
-            NavItem(Icons.account_circle_outlined, 'โปรไฟล์', AppColors.yellow),
+            NavItem(Icons.account_circle_outlined, 'โปรไฟล์', Color(0xFF8DC9D9)),
           ],
           index: 1, // ไฮไลต์แท็บตามหาตามม็อกอัพ
           onTap: (i) {
