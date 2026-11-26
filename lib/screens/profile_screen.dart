@@ -25,6 +25,16 @@ class ProfileScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, kNavBarSpace),
             children: [
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Image.asset(
+                    'assets/images/logo.png',
+                    height: 80,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
               const ScreenHeader(title: 'โปรไฟล์'),
               const SizedBox(height: 14),
               AppCard(

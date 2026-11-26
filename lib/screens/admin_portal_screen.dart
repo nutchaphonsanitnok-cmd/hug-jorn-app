@@ -127,29 +127,19 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                 icon: const Icon(Icons.arrow_back, color: AppColors.brown),
                 onPressed: () => Navigator.pop(context),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 8),
               // HUG JORN Logo
-              RichText(
-                text: const TextSpan(
+              Image.asset(
+                'assets/images/logo.png',
+                height: 44,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Text(
+                  'HUG JORN',
                   style: TextStyle(
-                    fontSize: 22,
+                    fontSize: 20,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: 1.2,
+                    color: Color(0xFFE5A84B),
                   ),
-                  children: [
-                    TextSpan(
-                        text: 'HUG ',
-                        style: TextStyle(color: Color(0xFFE5A84B))), // Warm orange
-                    TextSpan(
-                        text: 'J',
-                        style: TextStyle(color: Color(0xFFE5884B))), // Coral orange
-                    TextSpan(
-                        text: 'O',
-                        style: TextStyle(color: Color(0xFF8DA3A6))), // Paw muted teal
-                    TextSpan(
-                        text: 'RN',
-                        style: TextStyle(color: Color(0xFF90B54C))), // Leaf green
-                  ],
                 ),
               ),
             ],
