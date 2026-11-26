@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
+import 'lost_pet_detail_screen.dart';
 import 'report_screen.dart';
 
 /// หน้าตามหาสัตว์หาย: อัปโหลดรูปเพื่อค้นหาจากภาพ
@@ -198,48 +199,8 @@ class _LostPetTile extends StatelessWidget {
   }
 
   void _showDetail(BuildContext context, LostPet p) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppColors.cream,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              PhotoBox(
-                  bytes: p.image,
-                  height: 180,
-                  width: double.infinity,
-                  radius: 16),
-              const SizedBox(height: 14),
-              Text(p.name,
-                  style: const TextStyle(
-                      fontSize: 20, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              Wrap(spacing: 6, children: [
-                TagChip(p.type.label),
-                TagChip(p.breed),
-              ]),
-              const SizedBox(height: 10),
-              Text('หายเมื่อ ${thaiDate(p.lostAt)}'),
-              Text('สถานที่ล่าสุด: ${p.lastSeenPlace}'),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  showSnack(context, 'ติดต่อเจ้าของ: ${p.contact}');
-                },
-                icon: const Icon(Icons.phone_outlined),
-                label: const Text('แจ้งเบาะแสให้เจ้าของ'),
-              ),
-            ],
-          ),
-        ),
-      ),
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => LostPetDetailScreen(pet: p)),
     );
   }
 }

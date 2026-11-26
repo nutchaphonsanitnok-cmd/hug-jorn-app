@@ -31,6 +31,13 @@ class AppStore extends ChangeNotifier {
   final List<Foundation> foundations = [];
   final List<UserPet> userPets = [];
 
+  int currentTab = 0;
+
+  void setTab(int index) {
+    currentTab = index;
+    notifyListeners();
+  }
+
   int _counter = 0;
   String _newId(String prefix) =>
       '$prefix-${DateTime.now().millisecondsSinceEpoch}-${_counter++}';

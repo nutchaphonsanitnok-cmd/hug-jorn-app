@@ -69,6 +69,8 @@ class LostPet {
     required this.lostAt,
     required this.lastSeenPlace,
     required this.contact,
+    this.age = '2',
+    this.disease = 'ไม่มี',
     this.image,
     this.seedColor = 0x8B5A2B,
   });
@@ -80,6 +82,8 @@ class LostPet {
   final DateTime lostAt;
   final String lastSeenPlace;
   final String contact;
+  final String age;
+  final String disease;
   final Uint8List? image;
 
   /// สีหลักของตัวอย่างข้อมูล (ใช้แทนรูปจริงในข้อมูลจำลอง)

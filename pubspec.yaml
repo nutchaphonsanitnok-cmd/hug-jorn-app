@@ -15,6 +15,7 @@ dependencies:
   image_picker: ^1.1.2     # ถ่ายรูป / เลือกรูปภาพ
   image: ^4.2.0            # ประมวลผลภาพ (ระบบวิเคราะห์ความคล้ายคลึง)
   google_fonts: ^6.2.1     # ฟอนต์ภาษาไทย (Prompt)
+  url_launcher: ^6.3.1     # โทรออกผ่านแอพโทรศัพท์ของเครื่อง
 
 dev_dependencies:
   flutter_test:
