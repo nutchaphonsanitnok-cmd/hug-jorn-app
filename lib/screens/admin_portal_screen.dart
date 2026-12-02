@@ -40,6 +40,8 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
   Uint8List? _uploadedDoc;
   String? _docFileName;
   bool _approved = true;
+  bool _saving = false;
+  bool _seeding = false;
 
   @override
   void initState() {
@@ -72,7 +74,10 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
       _latCtrl.text = loc.latitude.toStringAsFixed(5);
       _lngCtrl.text = loc.longitude.toStringAsFixed(5);
       _uploadedDoc = existing?.document;
-      _docFileName = existing?.document != null ? 'เอกสารที่แนบไว้แล้ว' : null;
+      _docFileName = (existing?.document != null ||
+              (existing?.documentUrl?.isNotEmpty ?? false))
+          ? 'เอกสารที่แนบไว้แล้ว'
+          : null;
       _approved = existing?.approved ?? true;
     });
   }
@@ -133,13 +138,15 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
     }
   }
 
-  void _saveFoundation() {
+  Future<void> _saveFoundation() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_uploadedDoc == null && _editingFoundation == null) {
+    if (_uploadedDoc == null &&
+        _editingFoundation == null) {
       showSnack(context, 'กรุณาแนบเอกสารสำคัญ (ใบอนุญาต)');
       return;
     }
 
+    setState(() => _saving = true);
     final lat =
         double.tryParse(_latCtrl.text.trim()) ?? _store.userLocation.latitude;
     final lng =
@@ -154,9 +161,13 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
       location: LatLng(lat, lng),
       approved: _approved,
       document: _uploadedDoc,
+      documentUrl: _editingFoundation?.documentUrl,
     );
 
-    final error = _store.saveFoundation(f);
+    final error = await _store.saveFoundation(f);
+    if (!mounted) return;
+    setState(() => _saving = false);
+
     if (error != null) {
       showSnack(context, error);
       return;
@@ -730,6 +741,35 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
               icon: const Icon(Icons.notifications_active_outlined, size: 18),
               label: Text('ดูรายการรออนุมัติ ($pendingCount)'),
             ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(200, 44),
+                foregroundColor: AppColors.brown,
+                side: const BorderSide(color: AppColors.border),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: _seeding
+                  ? null
+                  : () async {
+                      setState(() => _seeding = true);
+                      final err = await _store.seedSampleDataToFirestore();
+                      if (!mounted) return;
+                      setState(() => _seeding = false);
+                      showSnack(
+                        context,
+                        err ?? 'เติมข้อมูลตัวอย่างลง Cloud Firestore เรียบร้อยแล้ว',
+                      );
+                    },
+              icon: _seeding
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.cloud_upload_outlined, size: 18),
+              label: const Text('เติมข้อมูลตัวอย่างลง Firebase'),
+            ),
           ],
         ),
       ],
@@ -971,8 +1011,14 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: _saveFoundation,
-                  icon: const Icon(Icons.save_outlined, size: 18),
+                  onPressed: _saving ? null : _saveFoundation,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.save_outlined, size: 18),
                   label: const Text('บันทึกข้อมูล',
                       style: TextStyle(fontWeight: FontWeight.w700)),
                 ),
@@ -1003,20 +1049,16 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (_uploadedDoc != null) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.memory(
-                  _uploadedDoc!,
-                  height: 140,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const Icon(
-                    Icons.insert_drive_file_outlined,
-                    size: 48,
-                    color: Color(0xFF5BA4B5),
-                  ),
-                ),
+            if (_uploadedDoc != null ||
+                (_editingFoundation?.documentUrl?.isNotEmpty ?? false)) ...[
+              PhotoBox(
+                bytes: _uploadedDoc,
+                imageUrl: _uploadedDoc == null
+                    ? _editingFoundation?.documentUrl
+                    : null,
+                height: 140,
+                width: double.infinity,
+                radius: 10,
               ),
               const SizedBox(height: 10),
             ] else
@@ -1264,7 +1306,11 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
               child: AppCard(
                 child: Row(
                   children: [
-                    PhotoBox(bytes: s.image, width: 48, height: 48),
+                    PhotoBox(
+                        bytes: s.image,
+                        imageUrl: s.imageUrl,
+                        width: 48,
+                        height: 48),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -1316,7 +1362,11 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
               child: AppCard(
                 child: Row(
                   children: [
-                    PhotoBox(bytes: p.primaryImage, width: 48, height: 48),
+                    PhotoBox(
+                        bytes: p.primaryImage,
+                        imageUrl: p.primaryImageUrl,
+                        width: 48,
+                        height: 48),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -1398,7 +1448,35 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                       ],
                     ),
                   ),
-                  TagChip(u.role.label, color: AppColors.olive),
+                  PopupMenuButton<UserRole>(
+                    tooltip: 'เปลี่ยนสิทธิ์ผู้ใช้',
+                    onSelected: (newRole) async {
+                      final err = await _store.updateUserRole(u.id, newRole);
+                      if (mounted) {
+                        showSnack(
+                          context,
+                          err ??
+                              'เปลี่ยนสิทธิ์ของ ${u.name} เป็น "${newRole.label}" แล้ว',
+                        );
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      for (final r in UserRole.values)
+                        PopupMenuItem(
+                          value: r,
+                          child: Text(r.label),
+                        ),
+                    ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TagChip(u.role.label, color: AppColors.olive),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_drop_down,
+                            size: 18, color: AppColors.muted),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1426,7 +1504,11 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
             child: AppCard(
               child: Row(
                 children: [
-                  PhotoBox(bytes: a.image, width: 52, height: 52),
+                  PhotoBox(
+                      bytes: a.image,
+                      imageUrl: a.imageUrl,
+                      width: 52,
+                      height: 52),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

@@ -36,7 +36,13 @@ class _LostPetScreenState extends State<LostPetScreen> {
 
   Future<ImageSignature?> _signatureOf(LostPet p) async {
     if (_signatureCache.containsKey(p.id)) return _signatureCache[p.id];
-    final img = p.primaryImage;
+    // 1. ใช้ลายเซ็นภาพที่คำนวณและบันทึกไว้ใน Firestore ก่อน (เร็วที่สุดและไม่ติด CORS)
+    final fromFirestore = ImageSignature.fromMap(p.signatureData);
+    if (fromFirestore != null) {
+      return _signatureCache[p.id] = fromFirestore;
+    }
+    // 2. ใช้ bytes ในเครื่องหรือ decode จาก data URI
+    final img = p.primaryImage ?? decodeDataUri(p.primaryImageUrl);
     final sig = img != null
         ? await compute(SimilarityService.fromBytes, img)
         : SimilarityService.fromColor(p.seedColor);
@@ -197,7 +203,11 @@ class _LostPetTile extends StatelessWidget {
       onTap: () => _showDetail(context, p),
       child: Row(
         children: [
-          PhotoBox(bytes: p.primaryImage, width: 52, height: 52),
+          PhotoBox(
+              bytes: p.primaryImage,
+              imageUrl: p.primaryImageUrl,
+              width: 52,
+              height: 52),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

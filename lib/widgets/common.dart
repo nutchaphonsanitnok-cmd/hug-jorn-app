@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -81,11 +82,30 @@ class TagChip extends StatelessWidget {
   }
 }
 
-/// กรอบรูปภาพ (แสดงรูปจริงถ้ามี ไม่งั้นแสดงพื้นสีเบจ + ไอคอน)
+final Map<String, Uint8List> _dataUriCache = {};
+
+Uint8List? decodeDataUri(String? uri) {
+  if (uri == null || !uri.startsWith('data:image')) return null;
+  final cached = _dataUriCache[uri];
+  if (cached != null) return cached;
+  final comma = uri.indexOf(',');
+  if (comma < 0) return null;
+  try {
+    final decoded = base64Decode(uri.substring(comma + 1));
+    if (_dataUriCache.length > 80) _dataUriCache.clear();
+    _dataUriCache[uri] = decoded;
+    return decoded;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// กรอบรูปภาพ (รองรับทั้ง Uint8List, Firebase Storage URL และ data URI)
 class PhotoBox extends StatelessWidget {
   const PhotoBox({
     super.key,
     this.bytes,
+    this.imageUrl,
     this.width,
     this.height,
     this.radius = 12,
@@ -93,26 +113,62 @@ class PhotoBox extends StatelessWidget {
   });
 
   final Uint8List? bytes;
+  final String? imageUrl;
   final double? width;
   final double? height;
   final double radius;
   final AnimalType? type;
 
+  Widget _placeholder() => Icon(
+        Icons.pets,
+        color: AppColors.muted.withValues(alpha: 0.35),
+        size: (height ?? 56) * 0.4,
+      );
+
   @override
   Widget build(BuildContext context) {
+    Widget child;
+    if (bytes != null) {
+      child = Image.memory(
+        bytes!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _placeholder(),
+      );
+    } else if (imageUrl != null && imageUrl!.startsWith('data:image')) {
+      final decoded = decodeDataUri(imageUrl);
+      child = decoded != null
+          ? Image.memory(
+              decoded,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => _placeholder(),
+            )
+          : _placeholder();
+    } else if (imageUrl != null && imageUrl!.isNotEmpty) {
+      child = Image.network(
+        imageUrl!,
+        fit: BoxFit.cover,
+        loadingBuilder: (_, widget, progress) => progress == null
+            ? widget
+            : const Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+        errorBuilder: (_, __, ___) => _placeholder(),
+      );
+    } else {
+      child = _placeholder();
+    }
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: Container(
         width: width,
         height: height,
         color: AppColors.beige,
-        child: bytes != null
-            ? Image.memory(bytes!, fit: BoxFit.cover)
-            : Icon(
-                Icons.pets,
-                color: AppColors.muted.withValues(alpha: 0.35),
-                size: (height ?? 56) * 0.4,
-              ),
+        child: child,
       ),
     );
   }

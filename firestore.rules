@@ -1,0 +1,91 @@
+rules_version = '2';
+
+// Firebase Security Rules สำหรับ HUG JORN (บทที่ 2.7.4.4)
+// คัดลอกไฟล์นี้ไปวางที่ Firebase Console > Cloud Firestore > Rules แล้วกด Publish
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && userRole() == 'admin';
+    }
+
+    function isFoundation() {
+      return isSignedIn() && (userRole() == 'foundation' || userRole() == 'admin');
+    }
+
+    // 1. บัญชีผู้ใช้งาน (users/{uid})
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      // สมัครสมาชิกเองได้เฉพาะบทบาท member หรือ foundation (ป้องกันการตั้งตัวเองเป็น admin)
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role in ['member', 'foundation'];
+      // เจ้าของแก้ไขโปรไฟล์ตัวเองได้โดยไม่เปลี่ยน role; แอดมินแก้ไข/เปลี่ยน role ได้ทั้งหมด
+      allow update: if isAdmin() || (
+        isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role
+      );
+      allow delete: if isAdmin();
+    }
+
+    // 2. UC1: รายงานพบสัตว์จรจัด (stray_reports)
+    match /stray_reports/{reportId} {
+      allow read: if true;
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin()
+        || (isSignedIn() && resource.data.reportedByUid == request.auth.uid);
+    }
+
+    // 3. UC2: ประกาศตามหาสัตว์หาย (lost_pets)
+    match /lost_pets/{petId} {
+      allow read: if true;
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin()
+        || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+    }
+
+    // 4. UC3: ประกาศหาบ้านโดยมูลนิธิ (adoptions)
+    match /adoptions/{adoptionId} {
+      allow read: if true;
+      allow create: if isFoundation();
+      allow update, delete: if isAdmin()
+        || (isFoundation() && resource.data.createdByUid == request.auth.uid);
+    }
+
+    // 5. คำขอรับเลี้ยงสัตว์จรจัด (adoption_requests)
+    match /adoption_requests/{requestId} {
+      allow read: if isFoundation()
+        || (isSignedIn() && resource.data.requesterUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.requesterUid == request.auth.uid;
+      allow update: if isFoundation();
+      allow delete: if isAdmin()
+        || (isSignedIn() && resource.data.requesterUid == request.auth.uid);
+    }
+
+    // 6. UC4: ข้อมูลมูลนิธิ (foundations)
+    match /foundations/{foundationId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 7. ระบบลงทะเบียนสัตว์เลี้ยงของผู้ใช้ (user_pets)
+    match /user_pets/{petId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isAdmin()
+        || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+    }
+  }
+}

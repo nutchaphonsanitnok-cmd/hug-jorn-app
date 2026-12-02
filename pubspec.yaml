@@ -16,6 +16,10 @@ dependencies:
   image: ^4.2.0            # ประมวลผลภาพ (ระบบวิเคราะห์ความคล้ายคลึง)
   google_fonts: ^6.2.1     # ฟอนต์ภาษาไทย (Prompt)
   url_launcher: ^6.3.1     # โทรออกผ่านแอพโทรศัพท์ของเครื่อง
+  firebase_core: ^3.15.2   # เชื่อมต่อแพลตฟอร์ม Firebase (บทที่ 3.3)
+  firebase_auth: ^5.7.0    # ระบบยืนยันตัวตน Firebase Authentication (บทที่ 2.7.4.1)
+  cloud_firestore: ^5.6.12  # ฐานข้อมูล Cloud Firestore แบบ Real-time (บทที่ 3.3.1)
+  firebase_storage: ^12.4.4 # คลังจัดเก็บรูปภาพ Firebase Storage (บทที่ 3.3.2)
 
 dev_dependencies:
   flutter_test:

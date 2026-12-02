@@ -1,0 +1,43 @@
+rules_version = '2';
+
+// Firebase Storage Security Rules สำหรับ HUG JORN (บทที่ 2.7.5 และ 3.3.2)
+// คัดลอกไฟล์นี้ไปวางที่ Firebase Console > Storage > Rules แล้วกด Publish
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidImage() {
+      return request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // รูปสัตว์จรจัด, รูปสัตว์หาย, รูปประกาศหาบ้าน
+    match /stray_reports/{allPaths=**} {
+      allow read: if true;
+      allow write: if isSignedIn() && isValidImage();
+    }
+
+    match /lost_pets/{allPaths=**} {
+      allow read: if true;
+      allow write: if isSignedIn() && isValidImage();
+    }
+
+    match /adoptions/{allPaths=**} {
+      allow read: if true;
+      allow write: if isSignedIn() && isValidImage();
+    }
+
+    // เอกสารใบอนุญาตมูลนิธิ
+    match /foundation_docs/{allPaths=**} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && isValidImage();
+    }
+
+    // รูปสัตว์เลี้ยงที่ผู้ใช้ลงทะเบียน (เข้าถึงได้เฉพาะเจ้าของ)
+    match /user_pets/{uid}/{allPaths=**} {
+      allow read, write: if isSignedIn() && request.auth.uid == uid && isValidImage();
+    }
+  }
+}

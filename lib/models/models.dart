@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:latlong2/latlong.dart';
 
 enum UserRole { member, foundation, admin }
@@ -10,6 +11,12 @@ extension UserRoleLabel on UserRole {
         UserRole.foundation => 'เจ้าหน้าที่มูลนิธิ',
         UserRole.admin => 'ผู้ดูแลระบบ',
       };
+
+  static UserRole fromName(String? value) => switch (value) {
+        'foundation' => UserRole.foundation,
+        'admin' => UserRole.admin,
+        _ => UserRole.member,
+      };
 }
 
 enum AnimalType { dog, cat, other }
@@ -19,6 +26,12 @@ extension AnimalTypeLabel on AnimalType {
         AnimalType.dog => 'สุนัข',
         AnimalType.cat => 'แมว',
         AnimalType.other => 'อื่น ๆ',
+      };
+
+  static AnimalType fromName(String? value) => switch (value) {
+        'cat' => AnimalType.cat,
+        'other' => AnimalType.other,
+        _ => AnimalType.dog,
       };
 }
 
@@ -32,9 +45,35 @@ extension StrayStatusLabel on StrayStatus {
         StrayStatus.sick => 'ป่วย',
         StrayStatus.urgent => 'ฉุกเฉิน',
       };
+
+  static StrayStatus fromName(String? value) => switch (value) {
+        'injured' => StrayStatus.injured,
+        'sick' => StrayStatus.sick,
+        'urgent' => StrayStatus.urgent,
+        _ => StrayStatus.normal,
+      };
 }
 
-/// UC1: ตำแหน่งสัตว์จรจัดที่ผู้ใช้แจ้ง
+DateTime _parseDateTime(dynamic value) {
+  if (value is Timestamp) return value.toDate();
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.tryParse(value) ?? DateTime.now();
+  return DateTime.now();
+}
+
+LatLng _parseLatLng(dynamic value, {double fallbackLat = 13.7554, double fallbackLng = 100.6174}) {
+  if (value is GeoPoint) return LatLng(value.latitude, value.longitude);
+  if (value is Map) {
+    final lat = (value['lat'] ?? value['latitude']) as num?;
+    final lng = (value['lng'] ?? value['longitude']) as num?;
+    if (lat != null && lng != null) {
+      return LatLng(lat.toDouble(), lng.toDouble());
+    }
+  }
+  return LatLng(fallbackLat, fallbackLng);
+}
+
+/// UC1: ตำแหน่งสัตว์จรจัดที่ผู้ใช้แจ้ง (Collection: `stray_reports`)
 class StrayReport {
   StrayReport({
     required this.id,
@@ -45,6 +84,9 @@ class StrayReport {
     required this.reportedAt,
     this.symptoms = '',
     this.image,
+    this.imageUrl,
+    this.reportedByUid = '',
+    this.reportedByName = '',
     this.isSample = false,
   });
 
@@ -56,12 +98,44 @@ class StrayReport {
   final LatLng location;
   final DateTime reportedAt;
   final Uint8List? image;
+  final String? imageUrl; // URL จาก Firebase Storage
+  final String reportedByUid;
+  final String reportedByName;
   final bool isSample; // แยกข้อมูลตัวอย่างกับข้อมูลที่ผู้ใช้แจ้งจริง
 
   String get title => 'พบ${type.label}$description';
+
+  Map<String, dynamic> toMap() => {
+        'type': type.name,
+        'description': description,
+        'symptoms': symptoms,
+        'status': status.name,
+        'location': GeoPoint(location.latitude, location.longitude),
+        'reportedAt': Timestamp.fromDate(reportedAt),
+        'imageUrl': imageUrl,
+        'reportedByUid': reportedByUid,
+        'reportedByName': reportedByName,
+        'isSample': isSample,
+      };
+
+  factory StrayReport.fromMap(String id, Map<String, dynamic> map) {
+    return StrayReport(
+      id: id,
+      type: AnimalTypeLabel.fromName(map['type'] as String?),
+      description: (map['description'] as String?) ?? '',
+      symptoms: (map['symptoms'] as String?) ?? '',
+      status: StrayStatusLabel.fromName(map['status'] as String?),
+      location: _parseLatLng(map['location']),
+      reportedAt: _parseDateTime(map['reportedAt']),
+      imageUrl: map['imageUrl'] as String?,
+      reportedByUid: (map['reportedByUid'] as String?) ?? '',
+      reportedByName: (map['reportedByName'] as String?) ?? '',
+      isSample: (map['isSample'] as bool?) ?? false,
+    );
+  }
 }
 
-/// UC2: ประกาศตามหาสัตว์หาย
+/// UC2: ประกาศตามหาสัตว์หาย (Collection: `lost_pets`)
 class LostPet {
   LostPet({
     required this.id,
@@ -71,10 +145,15 @@ class LostPet {
     required this.lostAt,
     required this.lastSeenPlace,
     required this.contact,
-    this.age = '2',
+    this.age = 'ไม่ระบุ',
     this.disease = 'ไม่มี',
     this.image,
     this.images = const [],
+    this.imageUrl,
+    this.imageUrls = const [],
+    this.ownerUid = '',
+    this.status = 'searching',
+    this.signatureData,
     this.seedColor = 0x8B5A2B,
   });
 
@@ -89,23 +168,85 @@ class LostPet {
   final String disease;
   final Uint8List? image;
   final List<Uint8List> images;
+  final String? imageUrl;
+  final List<String> imageUrls;
+  final String ownerUid;
+  final String status; // 'searching' | 'found'
+  final Map<String, dynamic>? signatureData;
 
   /// สีหลักของตัวอย่างข้อมูล (ใช้แทนรูปจริงในข้อมูลจำลอง)
   final int seedColor;
 
-  /// รูปภาพหลักสำหรับแสดงการ์ดหรือเปรียบเทียบภาพ
+  /// รูปภาพหลักแบบ bytes (กรณีอยู่ในหน่วยความจำ)
   Uint8List? get primaryImage =>
       image ?? (images.isNotEmpty ? images.first : null);
 
-  /// รายการรูปทั้งหมด (รองรับสูงสุด 5 รูป)
+  /// URL รูปภาพหลักจาก Firebase Storage
+  String? get primaryImageUrl =>
+      imageUrl ?? (imageUrls.isNotEmpty ? imageUrls.first : null);
+
+  /// รายการรูปทั้งหมดแบบ bytes
   List<Uint8List> get allImages {
     if (images.isNotEmpty) return images;
     if (image != null) return [image!];
     return const [];
   }
+
+  /// รายการ URL รูปทั้งหมดจาก Firebase Storage (รองรับสูงสุด 5 รูป)
+  List<String> get allImageUrls {
+    if (imageUrls.isNotEmpty) return imageUrls;
+    if (imageUrl != null && imageUrl!.isNotEmpty) return [imageUrl!];
+    return const [];
+  }
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'type': type.name,
+        'breed': breed,
+        'age': age,
+        'disease': disease,
+        'lostAt': Timestamp.fromDate(lostAt),
+        'lastSeenPlace': lastSeenPlace,
+        'contact': contact,
+        'imageUrl': primaryImageUrl,
+        'imageUrls': allImageUrls,
+        'ownerUid': ownerUid,
+        'status': status,
+        'seedColor': seedColor,
+        if (signatureData != null) 'signatureData': signatureData,
+        'createdAt': FieldValue.serverTimestamp(),
+      };
+
+  factory LostPet.fromMap(String id, Map<String, dynamic> map) {
+    final rawUrls = map['imageUrls'];
+    final urls = rawUrls is List
+        ? [for (final u in rawUrls) if (u is String && u.isNotEmpty) u]
+        : <String>[];
+    final singleUrl = map['imageUrl'] as String?;
+    final rawSig = map['signatureData'];
+    return LostPet(
+      id: id,
+      name: (map['name'] as String?) ?? '',
+      type: AnimalTypeLabel.fromName(map['type'] as String?),
+      breed: (map['breed'] as String?) ?? '',
+      age: (map['age'] as String?) ?? 'ไม่ระบุ',
+      disease: (map['disease'] as String?) ?? 'ไม่มี',
+      lostAt: _parseDateTime(map['lostAt']),
+      lastSeenPlace: (map['lastSeenPlace'] as String?) ?? '',
+      contact: (map['contact'] as String?) ?? '',
+      imageUrl: singleUrl ?? (urls.isNotEmpty ? urls.first : null),
+      imageUrls: urls.isNotEmpty
+          ? urls
+          : (singleUrl != null && singleUrl.isNotEmpty ? [singleUrl] : const []),
+      ownerUid: (map['ownerUid'] as String?) ?? '',
+      status: (map['status'] as String?) ?? 'searching',
+      signatureData: rawSig is Map<String, dynamic> ? rawSig : null,
+      seedColor: (map['seedColor'] as int?) ?? 0x8B5A2B,
+    );
+  }
 }
 
-/// UC3: ประกาศหาบ้านโดยมูลนิธิ
+/// UC3: ประกาศหาบ้านโดยมูลนิธิ (Collection: `adoptions`)
 class AdoptionPet {
   AdoptionPet({
     required this.id,
@@ -120,7 +261,11 @@ class AdoptionPet {
     required this.foundationId,
     required this.location,
     this.image,
-  });
+    this.imageUrl,
+    this.createdByUid = '',
+    this.status = 'available',
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
 
   final String id;
   final String name;
@@ -134,9 +279,111 @@ class AdoptionPet {
   final String foundationId;
   final LatLng location;
   final Uint8List? image;
+  final String? imageUrl;
+  final String createdByUid;
+  final String status; // 'available' | 'adopted'
+  final DateTime createdAt;
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'type': type.name,
+        'breed': breed,
+        'age': age,
+        'sex': sex,
+        'vaccinated': vaccinated,
+        'sterilized': sterilized,
+        'health': health,
+        'foundationId': foundationId,
+        'location': GeoPoint(location.latitude, location.longitude),
+        'imageUrl': imageUrl,
+        'createdByUid': createdByUid,
+        'status': status,
+        'createdAt': Timestamp.fromDate(createdAt),
+      };
+
+  factory AdoptionPet.fromMap(String id, Map<String, dynamic> map) {
+    return AdoptionPet(
+      id: id,
+      name: (map['name'] as String?) ?? '',
+      type: AnimalTypeLabel.fromName(map['type'] as String?),
+      breed: (map['breed'] as String?) ?? '',
+      age: (map['age'] as String?) ?? '',
+      sex: (map['sex'] as String?) ?? 'ไม่ระบุ',
+      vaccinated: (map['vaccinated'] as bool?) ?? false,
+      sterilized: (map['sterilized'] as bool?) ?? false,
+      health: (map['health'] as String?) ?? '',
+      foundationId: (map['foundationId'] as String?) ?? '',
+      location: _parseLatLng(map['location']),
+      imageUrl: map['imageUrl'] as String?,
+      createdByUid: (map['createdByUid'] as String?) ?? '',
+      status: (map['status'] as String?) ?? 'available',
+      createdAt: _parseDateTime(map['createdAt']),
+    );
+  }
 }
 
-/// UC4: ข้อมูลมูลนิธิ (จัดการโดย Admin)
+/// คำขอรับเลี้ยงสัตว์จรจัด (Collection: `adoption_requests`)
+/// รองรับขอบเขตบทที่ 1.3: เจ้าหน้าที่มูลนิธิสามารถดูข้อมูลผู้ขอรับเลี้ยงได้
+class AdoptionRequest {
+  AdoptionRequest({
+    required this.id,
+    required this.adoptionId,
+    required this.petName,
+    required this.foundationId,
+    required this.requesterUid,
+    required this.requesterName,
+    required this.phone,
+    this.note = '',
+    this.status = 'pending', // 'pending' | 'approved' | 'rejected'
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  final String id;
+  final String adoptionId;
+  final String petName;
+  final String foundationId;
+  final String requesterUid;
+  final String requesterName;
+  final String phone;
+  final String note;
+  final String status;
+  final DateTime createdAt;
+
+  String get statusLabel => switch (status) {
+        'approved' => 'อนุมัติแล้ว',
+        'rejected' => 'ปฏิเสธ',
+        _ => 'รอพิจารณา',
+      };
+
+  Map<String, dynamic> toMap() => {
+        'adoptionId': adoptionId,
+        'petName': petName,
+        'foundationId': foundationId,
+        'requesterUid': requesterUid,
+        'requesterName': requesterName,
+        'phone': phone,
+        'note': note,
+        'status': status,
+        'createdAt': Timestamp.fromDate(createdAt),
+      };
+
+  factory AdoptionRequest.fromMap(String id, Map<String, dynamic> map) {
+    return AdoptionRequest(
+      id: id,
+      adoptionId: (map['adoptionId'] as String?) ?? '',
+      petName: (map['petName'] as String?) ?? '',
+      foundationId: (map['foundationId'] as String?) ?? '',
+      requesterUid: (map['requesterUid'] as String?) ?? '',
+      requesterName: (map['requesterName'] as String?) ?? '',
+      phone: (map['phone'] as String?) ?? '',
+      note: (map['note'] as String?) ?? '',
+      status: (map['status'] as String?) ?? 'pending',
+      createdAt: _parseDateTime(map['createdAt']),
+    );
+  }
+}
+
+/// UC4: ข้อมูลมูลนิธิ (จัดการโดย Admin, Collection: `foundations`)
 class Foundation {
   Foundation({
     required this.id,
@@ -147,6 +394,8 @@ class Foundation {
     required this.location,
     this.approved = false,
     this.document,
+    this.documentUrl,
+    this.createdByUid = '',
   });
 
   final String id;
@@ -157,6 +406,8 @@ class Foundation {
   final LatLng location;
   final bool approved;
   final Uint8List? document;
+  final String? documentUrl;
+  final String createdByUid;
 
   Foundation copyWith({
     String? name,
@@ -166,6 +417,8 @@ class Foundation {
     LatLng? location,
     bool? approved,
     Uint8List? document,
+    String? documentUrl,
+    String? createdByUid,
   }) =>
       Foundation(
         id: id,
@@ -176,28 +429,81 @@ class Foundation {
         location: location ?? this.location,
         approved: approved ?? this.approved,
         document: document ?? this.document,
+        documentUrl: documentUrl ?? this.documentUrl,
+        createdByUid: createdByUid ?? this.createdByUid,
       );
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'address': address,
+        'licenseNo': licenseNo,
+        'email': email,
+        'location': GeoPoint(location.latitude, location.longitude),
+        'approved': approved,
+        'documentUrl': documentUrl,
+        'createdByUid': createdByUid,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+  factory Foundation.fromMap(String id, Map<String, dynamic> map) {
+    return Foundation(
+      id: id,
+      name: (map['name'] as String?) ?? '',
+      address: (map['address'] as String?) ?? '',
+      licenseNo: (map['licenseNo'] as String?) ?? '',
+      email: (map['email'] as String?) ?? '',
+      location: _parseLatLng(map['location']),
+      approved: (map['approved'] as bool?) ?? false,
+      documentUrl: map['documentUrl'] as String?,
+      createdByUid: (map['createdByUid'] as String?) ?? '',
+    );
+  }
 }
 
-/// ข้อมูลบัญชีผู้ใช้งาน
+/// ข้อมูลบัญชีผู้ใช้งาน (Collection: `users/{uid}`)
+/// รหัสผ่านจัดเก็บอย่างปลอดภัยใน Firebase Authentication เท่านั้น
 class AppUser {
   AppUser({
     required this.id,
     required this.name,
     required this.email,
-    required this.password,
     required this.role,
+    this.password = '',
     this.phone = '',
     this.foundationName = '',
+    this.foundationId = '',
   });
 
-  final String id;
+  final String id; // Firebase Auth UID
   final String name;
   final String email;
-  final String password;
+  final String password; // ไม่เก็บลง Firestore
   final UserRole role;
   final String phone;
   final String foundationName;
+  final String foundationId;
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'email': email,
+        'role': role.name,
+        'phone': phone,
+        'foundationName': foundationName,
+        'foundationId': foundationId,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+  factory AppUser.fromMap(String id, Map<String, dynamic> map) {
+    return AppUser(
+      id: id,
+      name: (map['name'] as String?) ?? 'ผู้ใช้งาน HUG JORN',
+      email: (map['email'] as String?) ?? '',
+      role: UserRoleLabel.fromName(map['role'] as String?),
+      phone: (map['phone'] as String?) ?? '',
+      foundationName: (map['foundationName'] as String?) ?? '',
+      foundationId: (map['foundationId'] as String?) ?? '',
+    );
+  }
 }
 
 /// ข้อมูลวงพื้นที่ความหนาแน่นของสัตว์จรจัด
@@ -217,7 +523,7 @@ class DensityZone {
   final int animalCount;
 }
 
-/// ระบบลงทะเบียนสัตว์เลี้ยงของผู้ใช้ (ระบบที่ 7)
+/// ระบบลงทะเบียนสัตว์เลี้ยงของผู้ใช้ (ระบบที่ 7, Collection: `user_pets`)
 /// ระบุอัตลักษณ์ด้วยรหัสประจำตัวสัตว์ ร่วมกับข้อมูลคุณลักษณะทางกายภาพและเลขไมโครชิป
 class UserPet {
   UserPet({
@@ -228,8 +534,11 @@ class UserPet {
     required this.breed,
     required this.microchipNo,
     required this.physicalFeatures,
+    this.ownerUid = '',
     this.image,
-  });
+    this.imageUrl,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
 
   final String id;
   final String petCode; // รหัสประจำตัวสัตว์
@@ -238,6 +547,36 @@ class UserPet {
   final String breed;
   final String microchipNo; // เลขไมโครชิป
   final String physicalFeatures; // ข้อมูลคุณลักษณะทางกายภาพ
+  final String ownerUid;
   final Uint8List? image;
-}
+  final String? imageUrl;
+  final DateTime createdAt;
 
+  Map<String, dynamic> toMap() => {
+        'petCode': petCode,
+        'name': name,
+        'type': type.name,
+        'breed': breed,
+        'microchipNo': microchipNo,
+        'physicalFeatures': physicalFeatures,
+        'ownerUid': ownerUid,
+        'imageUrl': imageUrl,
+        'createdAt': Timestamp.fromDate(createdAt),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+  factory UserPet.fromMap(String id, Map<String, dynamic> map) {
+    return UserPet(
+      id: id,
+      petCode: (map['petCode'] as String?) ?? '',
+      name: (map['name'] as String?) ?? '',
+      type: AnimalTypeLabel.fromName(map['type'] as String?),
+      breed: (map['breed'] as String?) ?? '',
+      microchipNo: (map['microchipNo'] as String?) ?? 'ไม่มี',
+      physicalFeatures: (map['physicalFeatures'] as String?) ?? '',
+      ownerUid: (map['ownerUid'] as String?) ?? '',
+      imageUrl: map['imageUrl'] as String?,
+      createdAt: _parseDateTime(map['createdAt']),
+    );
+  }
+}

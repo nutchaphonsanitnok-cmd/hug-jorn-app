@@ -392,7 +392,11 @@ class _StrayCard extends StatelessWidget {
       onTap: () => showStrayDetail(context, report),
       child: Row(
         children: [
-          PhotoBox(bytes: report.image, width: 52, height: 52),
+          PhotoBox(
+              bytes: report.image,
+              imageUrl: report.imageUrl,
+              width: 52,
+              height: 52),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -453,7 +457,11 @@ void showStrayDetail(BuildContext context, StrayReport r) {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             PhotoBox(
-                bytes: r.image, height: 180, width: double.infinity, radius: 16),
+                bytes: r.image,
+                imageUrl: r.imageUrl,
+                height: 180,
+                width: double.infinity,
+                radius: 16),
             const SizedBox(height: 14),
             Text(r.title,
                 style:

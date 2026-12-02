@@ -74,7 +74,10 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final photos = pet.allImages;
+    final bytePhotos = pet.allImages;
+    final urlPhotos = pet.allImageUrls;
+    final photoCount =
+        bytePhotos.isNotEmpty ? bytePhotos.length : urlPhotos.length;
 
     return Scaffold(
       backgroundColor: const Color(0xFFFCFAF6),
@@ -164,20 +167,27 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
                       child: SizedBox(
                         width: double.infinity,
                         height: 220,
-                        child: photos.isNotEmpty
+                        child: photoCount > 0
                             ? Stack(
                                 children: [
                                   PageView.builder(
-                                    itemCount: photos.length,
+                                    itemCount: photoCount,
                                     onPageChanged: (i) =>
                                         setState(() => _photoIndex = i),
-                                    itemBuilder: (_, i) => Image.memory(
-                                      photos[i],
-                                      fit: BoxFit.cover,
+                                    itemBuilder: (_, i) => PhotoBox(
+                                      bytes: i < bytePhotos.length
+                                          ? bytePhotos[i]
+                                          : null,
+                                      imageUrl: bytePhotos.isEmpty &&
+                                              i < urlPhotos.length
+                                          ? urlPhotos[i]
+                                          : null,
                                       width: double.infinity,
+                                      height: 220,
+                                      radius: 0,
                                     ),
                                   ),
-                                  if (photos.length > 1)
+                                  if (photoCount > 1)
                                     Positioned(
                                       right: 10,
                                       bottom: 10,
@@ -190,7 +200,7 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
                                               BorderRadius.circular(12),
                                         ),
                                         child: Text(
-                                          '${_photoIndex + 1}/${photos.length}',
+                                          '${_photoIndex + 1}/$photoCount',
                                           style: const TextStyle(
                                             color: Colors.white,
                                             fontSize: 12,

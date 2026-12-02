@@ -102,7 +102,7 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
     if (d != null) setState(() => _lostAt = d);
   }
 
-  void _saveData() {
+  Future<void> _saveData() async {
     if (!_formKey.currentState!.validate()) {
       showSnack(context, 'กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วนและถูกต้อง');
       return;
@@ -127,7 +127,13 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
       seedColor: 0x8B5A2B,
     );
 
-    store.addLostPet(newPet);
+    final err = await store.addLostPet(newPet);
+    if (!mounted) return;
+    if (err != null) {
+      setState(() => _saving = false);
+      showSnack(context, err);
+      return;
+    }
 
     showSnack(context, 'สร้างประกาศตามหาสัตว์หายเรียบร้อยแล้ว');
 

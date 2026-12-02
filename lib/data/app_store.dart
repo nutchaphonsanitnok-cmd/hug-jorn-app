@@ -1,24 +1,32 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/models.dart';
+import '../services/firebase_media_service.dart';
+import '../services/similarity_service.dart';
 import '../utils/haversine.dart';
 
-/// แหล่งเก็บข้อมูลของแอป (ข้อมูลจำลองในหน่วยความจำ)
-///
-/// ขั้นต่อไป: เปลี่ยนเมธอด add/update ให้เขียนลง Cloud Firestore
-/// และอัปโหลดรูปภาพไปยัง Firebase Storage ตามที่ออกแบบไว้ในหัวข้อ 3.3
+/// ศูนย์กลางจัดการข้อมูลของแอป HUG JORN เชื่อมต่อ Firebase จริง:
+/// - Firebase Authentication (ยืนยันตัวตนและแยกสิทธิ์ผู้ใช้ บทที่ 2.7.4.1)
+/// - Cloud Firestore + Snapshot Listener (ซิงก์ข้อมูลแบบ Real-time บทที่ 2.7.4.2–2.7.4.3, 3.3.1)
+/// - Firebase Storage (จัดเก็บรูปภาพและเอกสาร บทที่ 2.7.5, 3.3.2)
 class AppStore extends ChangeNotifier {
-  AppStore._() {
-    _seed();
-  }
+  AppStore._();
 
   static final AppStore instance = AppStore._();
 
   /// ตำแหน่งเริ่มต้น (ม.รามคำแหง หัวหมาก ตามขอบเขตการศึกษาบทที่ 1)
   static const LatLng defaultLocation = LatLng(13.7554, 100.6174);
+
+  bool firebaseReady = false;
+  bool authInitializing = false;
+  String? lastError;
 
   LatLng userLocation = defaultLocation;
   bool hasRealLocation = false;
@@ -30,11 +38,264 @@ class AppStore extends ChangeNotifier {
   final List<StrayReport> strays = [];
   final List<LostPet> lostPets = [];
   final List<AdoptionPet> adoptions = [];
+  final List<AdoptionRequest> adoptionRequests = [];
   final List<Foundation> foundations = [];
   final List<UserPet> userPets = [];
   final Set<String> requestedAdoptionIds = {};
 
   int currentTab = 0;
+
+  FirebaseAuth get _auth => FirebaseAuth.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
+
+  StreamSubscription<User?>? _authSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _profileSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _straysSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _lostSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _adoptionsSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _foundationsSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _userPetsSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _adoptionReqSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _usersSub;
+
+  /// เริ่มต้นการเชื่อมต่อ Real-time Snapshot Listeners กับ Firebase
+  Future<void> initFirebase() async {
+    if (firebaseReady || Firebase.apps.isEmpty) return;
+    firebaseReady = true;
+    authInitializing = true;
+    notifyListeners();
+
+    _listenPublicCollections();
+
+    _authSub = _auth.authStateChanges().listen(
+      _handleAuthChanged,
+      onError: (Object e) {
+        debugPrint('Auth listener error: $e');
+        authInitializing = false;
+        notifyListeners();
+      },
+    );
+  }
+
+  void _listenPublicCollections() {
+    _straysSub?.cancel();
+    _straysSub = _db
+        .collection('stray_reports')
+        .orderBy('reportedAt', descending: true)
+        .snapshots()
+        .listen(
+      (snap) {
+        strays
+          ..clear()
+          ..addAll(snap.docs.map((d) => StrayReport.fromMap(d.id, d.data())));
+        notifyListeners();
+      },
+      onError: (Object e) => debugPrint('stray_reports stream error: $e'),
+    );
+
+    _lostSub?.cancel();
+    _lostSub = _db
+        .collection('lost_pets')
+        .orderBy('lostAt', descending: true)
+        .snapshots()
+        .listen(
+      (snap) {
+        lostPets
+          ..clear()
+          ..addAll(snap.docs.map((d) => LostPet.fromMap(d.id, d.data())));
+        notifyListeners();
+      },
+      onError: (Object e) => debugPrint('lost_pets stream error: $e'),
+    );
+
+    _adoptionsSub?.cancel();
+    _adoptionsSub = _db
+        .collection('adoptions')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .listen(
+      (snap) {
+        adoptions
+          ..clear()
+          ..addAll(snap.docs.map((d) => AdoptionPet.fromMap(d.id, d.data())));
+        notifyListeners();
+      },
+      onError: (Object e) => debugPrint('adoptions stream error: $e'),
+    );
+
+    _foundationsSub?.cancel();
+    _foundationsSub = _db.collection('foundations').snapshots().listen(
+      (snap) {
+        foundations
+          ..clear()
+          ..addAll(snap.docs.map((d) => Foundation.fromMap(d.id, d.data())));
+        notifyListeners();
+      },
+      onError: (Object e) => debugPrint('foundations stream error: $e'),
+    );
+  }
+
+  Future<void> _handleAuthChanged(User? firebaseUser) async {
+    await _cancelUserScopedSubs();
+
+    if (firebaseUser == null) {
+      currentUser = null;
+      role = UserRole.member;
+      userPets.clear();
+      adoptionRequests.clear();
+      requestedAdoptionIds.clear();
+      registeredUsers.clear();
+      authInitializing = false;
+      notifyListeners();
+      return;
+    }
+
+    final userDocRef = _db.collection('users').doc(firebaseUser.uid);
+
+    // ฟังการเปลี่ยนแปลงโปรไฟล์และบทบาทของตัวเองแบบ Real-time
+    _profileSub = userDocRef.snapshots().listen(
+      (doc) async {
+        if (!doc.exists || doc.data() == null) {
+          // กรณีสร้างบัญชีใน Firebase Console โดยตรง ยังไม่มีเอกสารใน users/{uid}
+          final fallbackUser = AppUser(
+            id: firebaseUser.uid,
+            name: (firebaseUser.displayName?.trim().isNotEmpty ?? false)
+                ? firebaseUser.displayName!.trim()
+                : (firebaseUser.email?.split('@').first ?? 'ผู้ใช้งาน HUG JORN'),
+            email: firebaseUser.email ?? '',
+            role: UserRole.member,
+          );
+          try {
+            await userDocRef.set({
+              ...fallbackUser.toMap(),
+              'createdAt': FieldValue.serverTimestamp(),
+            }, SetOptions(merge: true));
+          } catch (e) {
+            debugPrint('Create default user doc error: $e');
+          }
+          currentUser = fallbackUser;
+          role = fallbackUser.role;
+        } else {
+          final loaded = AppUser.fromMap(doc.id, doc.data()!);
+          final roleChanged = currentUser?.role != loaded.role ||
+              currentUser?.id != loaded.id;
+          currentUser = loaded;
+          role = loaded.role;
+          if (roleChanged) {
+            _listenUserScopedCollections(loaded);
+          }
+        }
+        authInitializing = false;
+        notifyListeners();
+      },
+      onError: (Object e) {
+        debugPrint('User profile listener error: $e');
+        currentUser ??= AppUser(
+          id: firebaseUser.uid,
+          name: firebaseUser.displayName ?? 'ผู้ใช้งาน HUG JORN',
+          email: firebaseUser.email ?? '',
+          role: UserRole.member,
+        );
+        authInitializing = false;
+        notifyListeners();
+      },
+    );
+
+    // เริ่มฟังข้อมูลเฉพาะผู้ใช้ทันทีด้วยค่าเบื้องต้น
+    _listenUserPets(firebaseUser.uid);
+  }
+
+  void _listenUserPets(String uid) {
+    _userPetsSub?.cancel();
+    _userPetsSub = _db
+        .collection('user_pets')
+        .where('ownerUid', isEqualTo: uid)
+        .snapshots()
+        .listen(
+      (snap) {
+        final list =
+            snap.docs.map((d) => UserPet.fromMap(d.id, d.data())).toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        userPets
+          ..clear()
+          ..addAll(list);
+        notifyListeners();
+      },
+      onError: (Object e) => debugPrint('user_pets stream error: $e'),
+    );
+  }
+
+  void _listenUserScopedCollections(AppUser user) {
+    _listenUserPets(user.id);
+
+    // คำขอรับเลี้ยง: มูลนิธิและแอดมินเห็นคำขอทั้งหมด สมาชิกเห็นคำขอของตัวเอง
+    _adoptionReqSub?.cancel();
+    final reqQuery = (user.role == UserRole.admin ||
+            user.role == UserRole.foundation)
+        ? _db.collection('adoption_requests')
+        : _db
+            .collection('adoption_requests')
+            .where('requesterUid', isEqualTo: user.id);
+
+    _adoptionReqSub = reqQuery.snapshots().listen(
+      (snap) {
+        final list = snap.docs
+            .map((d) => AdoptionRequest.fromMap(d.id, d.data()))
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        adoptionRequests
+          ..clear()
+          ..addAll(list);
+        requestedAdoptionIds
+          ..clear()
+          ..addAll(
+            list
+                .where((r) => r.requesterUid == user.id)
+                .map((r) => r.adoptionId),
+          );
+        notifyListeners();
+      },
+      onError: (Object e) => debugPrint('adoption_requests stream error: $e'),
+    );
+
+    // รายชื่อผู้ใช้ทั้งหมด (เฉพาะ Admin Portal)
+    _usersSub?.cancel();
+    if (user.role == UserRole.admin) {
+      _usersSub = _db.collection('users').snapshots().listen(
+        (snap) {
+          registeredUsers
+            ..clear()
+            ..addAll(snap.docs.map((d) => AppUser.fromMap(d.id, d.data())));
+          notifyListeners();
+        },
+        onError: (Object e) => debugPrint('users stream error: $e'),
+      );
+    } else {
+      registeredUsers.clear();
+    }
+  }
+
+  Future<void> _cancelUserScopedSubs() async {
+    await _profileSub?.cancel();
+    await _userPetsSub?.cancel();
+    await _adoptionReqSub?.cancel();
+    await _usersSub?.cancel();
+    _profileSub = null;
+    _userPetsSub = null;
+    _adoptionReqSub = null;
+    _usersSub = null;
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _straysSub?.cancel();
+    _lostSub?.cancel();
+    _adoptionsSub?.cancel();
+    _foundationsSub?.cancel();
+    _cancelUserScopedSubs();
+    super.dispose();
+  }
 
   void setTab(int index) {
     currentTab = index;
@@ -45,169 +306,172 @@ class AppStore extends ChangeNotifier {
   String _newId(String prefix) =>
       '$prefix-${DateTime.now().millisecondsSinceEpoch}-${_counter++}';
 
+  String newId(String prefix) => _newId(prefix);
+
   // ------------------------------------------------------------- Authentication
-  String? login(String email, String password) {
-    final cleanEmail = email.trim().toLowerCase();
-    final user = registeredUsers.cast<AppUser?>().firstWhere(
-          (u) => u?.email.toLowerCase() == cleanEmail,
-          orElse: () => null,
-        );
-
-    if (user == null) {
-      return 'ไม่พบอีเมลนี้ในระบบ กรุณาตรวจสอบหรือลงทะเบียนใหม่';
+  Future<String?> login(String email, String password) async {
+    if (!firebaseReady) {
+      return 'ยังไม่ได้เชื่อมต่อ Firebase กรุณาตรวจสอบการตั้งค่า';
     }
-    if (user.password != password) {
-      return 'รหัสผ่านไม่ถูกต้อง';
+    try {
+      await _auth.signInWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _thaiAuthError(e);
+    } catch (e) {
+      return 'เข้าสู่ระบบไม่สำเร็จ: $e';
     }
-
-    currentUser = user;
-    role = user.role;
-    notifyListeners();
-    return null; // สำเร็จ
   }
 
-  String? register({
+  Future<String?> register({
     required String name,
     required String email,
     required String password,
     required UserRole userRole,
     String phone = '',
     String foundationName = '',
-  }) {
-    final cleanEmail = email.trim().toLowerCase();
-    final dup = registeredUsers.any((u) => u.email.toLowerCase() == cleanEmail);
-    if (dup) {
-      return 'อีเมลนี้ถูกลงทะเบียนใช้งานแล้ว';
+  }) async {
+    if (!firebaseReady) {
+      return 'ยังไม่ได้เชื่อมต่อ Firebase กรุณาตรวจสอบการตั้งค่า';
     }
+    try {
+      final cred = await _auth.createUserWithEmailAndPassword(
+        email: email.trim(),
+        password: password,
+      );
+      final uid = cred.user!.uid;
+      await cred.user!.updateDisplayName(name.trim());
 
-    final newUser = AppUser(
-      id: _newId('u'),
-      name: name.trim(),
-      email: cleanEmail,
-      password: password,
-      role: userRole,
-      phone: phone.trim(),
-      foundationName: foundationName.trim(),
-    );
+      final newUser = AppUser(
+        id: uid,
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        role: userRole,
+        phone: phone.trim(),
+        foundationName: foundationName.trim(),
+      );
 
-    registeredUsers.add(newUser);
-    currentUser = newUser;
-    role = newUser.role;
-    notifyListeners();
-    return null; // สำเร็จ
+      await _db.collection('users').doc(uid).set({
+        ...newUser.toMap(),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      currentUser = newUser;
+      role = newUser.role;
+      notifyListeners();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _thaiAuthError(e);
+    } catch (e) {
+      return 'ลงทะเบียนไม่สำเร็จ: $e';
+    }
   }
 
-  void logout() {
-    currentUser = null;
-    role = UserRole.member;
-    notifyListeners();
+  Future<String?> sendPasswordReset(String email) async {
+    if (!firebaseReady) return 'ยังไม่ได้เชื่อมต่อ Firebase';
+    try {
+      await _auth.sendPasswordResetEmail(email: email.trim());
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _thaiAuthError(e);
+    } catch (e) {
+      return 'ไม่สามารถส่งอีเมลรีเซ็ตรหัสผ่านได้: $e';
+    }
   }
 
-  void addUserPet(UserPet pet) {
-    userPets.insert(0, pet);
-    notifyListeners();
+  Future<void> logout() async {
+    if (firebaseReady) {
+      await _auth.signOut();
+    } else {
+      currentUser = null;
+      role = UserRole.member;
+      notifyListeners();
+    }
   }
 
-  // ---------------------------------------------------------------- ผู้ใช้
-  bool _hasReseededForGps = false;
+  Future<String?> updateUserRole(String uid, UserRole newRole) async {
+    if (!firebaseReady) return 'ยังไม่ได้เชื่อมต่อ Firebase';
+    try {
+      await _db.collection('users').doc(uid).update({
+        'role': newRole.name,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return null;
+    } catch (e) {
+      return 'อัปเดตบทบาทไม่สำเร็จ: $e';
+    }
+  }
 
+  String _thaiAuthError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'user-not-found':
+        return 'ไม่พบบัญชีอีเมลนี้ในระบบ กรุณาลงทะเบียนใหม่';
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+      case 'email-already-in-use':
+        return 'อีเมลนี้ถูกลงทะเบียนใช้งานแล้ว';
+      case 'invalid-email':
+        return 'รูปแบบอีเมลไม่ถูกต้อง';
+      case 'weak-password':
+        return 'รหัสผ่านอ่อนเกินไป (ต้องมีอย่างน้อย 6 ตัวอักษร)';
+      case 'operation-not-allowed':
+        return 'ยังไม่ได้เปิดใช้งาน Email/Password ใน Firebase Console > Authentication > Sign-in method';
+      case 'network-request-failed':
+        return 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาลองใหม่';
+      case 'too-many-requests':
+        return 'ลองเข้าสู่ระบบหลายครั้งเกินไป กรุณารอสักครู่';
+      default:
+        return e.message ?? 'เกิดข้อผิดพลาดในการยืนยันตัวตน (${e.code})';
+    }
+  }
+
+  // ------------------------------------------------------- ระบบสัตว์เลี้ยงผู้ใช้
+  Future<String?> addUserPet(UserPet pet) async {
+    final uid = currentUser?.id ?? '';
+    if (!firebaseReady) {
+      userPets.insert(0, pet);
+      notifyListeners();
+      return null;
+    }
+    try {
+      String? imageUrl = pet.imageUrl;
+      if (pet.image != null) {
+        imageUrl = await FirebaseMediaService.uploadImage(
+          bytes: pet.image!,
+          storagePath: 'user_pets/$uid/${pet.id}.jpg',
+        );
+      }
+      final toSave = UserPet(
+        id: pet.id,
+        petCode: pet.petCode,
+        name: pet.name,
+        type: pet.type,
+        breed: pet.breed,
+        microchipNo: pet.microchipNo,
+        physicalFeatures: pet.physicalFeatures,
+        ownerUid: uid,
+        imageUrl: imageUrl,
+        createdAt: pet.createdAt,
+      );
+      await _db.collection('user_pets').doc(pet.id).set(toSave.toMap());
+      return null;
+    } catch (e) {
+      return 'ลงทะเบียนสัตว์เลี้ยงไม่สำเร็จ: $e';
+    }
+  }
+
+  // ---------------------------------------------------------------- ตำแหน่ง GPS
   void setUserLocation(LatLng loc) {
     userLocation = loc;
     hasRealLocation = true;
-    // ย้ายเฉพาะข้อมูลตัวอย่างมาใกล้ตำแหน่งจริงแค่ครั้งแรก ไม่ลบเคสที่ผู้ใช้แจ้งเอง
-    if (!_hasReseededForGps) {
-      _hasReseededForGps = true;
-      _reseedSamplesNear(loc);
-    }
     notifyListeners();
   }
 
-  List<StrayReport> _buildSampleStrays(LatLng center) {
-    final now = DateTime.now();
-    LatLng at(double dLat, double dLng) =>
-        LatLng(center.latitude + dLat, center.longitude + dLng);
-
-    return [
-      // กลุ่มที่ 1 (ความหนาแน่นสูง - สีส้ม): 3 ตัวอยู่ใกล้กันทางทิศตะวันออกเฉียงเหนือ
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.dog,
-        description: 'สีน้ำตาล',
-        status: StrayStatus.normal,
-        location: at(0.0022, 0.0020),
-        reportedAt: now.subtract(const Duration(minutes: 15)),
-        isSample: true,
-      ),
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.dog,
-        description: 'สีขาวดำ 2 ตัวอยู่ด้วยกัน',
-        symptoms: 'ผอม ไม่มีปลอกคอ ต้องการอาหาร',
-        status: StrayStatus.sick,
-        location: at(0.0028, 0.0026),
-        reportedAt: now.subtract(const Duration(minutes: 45)),
-        isSample: true,
-      ),
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.cat,
-        description: 'สีเทา ขาหลังมีแผล',
-        symptoms: 'มีแผลถลอกที่ขาหลังซ้าย',
-        status: StrayStatus.injured,
-        location: at(0.0019, 0.0029),
-        reportedAt: now.subtract(const Duration(hours: 1)),
-        isSample: true,
-      ),
-
-      // กลุ่มที่ 2 (ความหนาแน่นปานกลาง - สีเหลือง): 2 ตัวทางทิศตะวันออกเฉียงใต้
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.cat,
-        description: 'สีส้มลายเสือ',
-        symptoms: 'ขาหลังเจ็บ เดินกะเผลก',
-        status: StrayStatus.injured,
-        location: at(-0.0032, 0.0025),
-        reportedAt: now.subtract(const Duration(hours: 2)),
-        isSample: true,
-      ),
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.dog,
-        description: 'สีขาว',
-        symptoms: 'ผอมมาก มีแผลที่หลัง',
-        status: StrayStatus.sick,
-        location: at(-0.0038, 0.0031),
-        reportedAt: now.subtract(const Duration(hours: 4)),
-        isSample: true,
-      ),
-
-      // กลุ่มที่ 3 (ความหนาแน่นน้อย - สีเขียว): 1 ตัวทางทิศตะวันตกเฉียงเหนือ
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.dog,
-        description: 'สีดำ ปลอกคอแดง',
-        status: StrayStatus.normal,
-        location: at(0.0036, -0.0034),
-        reportedAt: now.subtract(const Duration(hours: 5)),
-        isSample: true,
-      ),
-    ];
-  }
-
-  void _reseedSamplesNear(LatLng center) {
-    // คงข้อมูลที่ผู้ใช้แจ้งเองไว้ทั้งหมด แทนที่เฉพาะข้อมูลตัวอย่าง
-    final userReported = strays.where((s) => !s.isSample).toList();
-    strays
-      ..clear()
-      ..addAll(userReported)
-      ..addAll(_buildSampleStrays(center));
-  }
-
   /// คำนวณวงพื้นที่ความหนาแน่นแบบไดนามิกจากตำแหน่งหมุดสัตว์จรจัดจริงทั้งหมด
-  /// เพื่อให้ทุกหมุดอยู่ภายในวงอย่างสมเหตุสมผล (ไม่มีหมุดที่หลุดวง)
-  /// - high (ส้ม): พบ >= 3 ตัวในกลุ่มเดียวกัน หรือมีเคสฉุกเฉิน
-  /// - medium (เหลือง): พบ 2 ตัว หรือมีเคสบาดเจ็บ/ป่วย
-  /// - low (เขียว): พบ 1 ตัว สถานะปกติ
   List<DensityZone> computeDensityZones(List<StrayReport> items) {
     if (items.isEmpty) return const [];
 
@@ -219,7 +483,6 @@ class AppStore extends ChangeNotifier {
       if (visited[i]) continue;
       visited[i] = true;
 
-      // รวมหมุดที่อยู่ในรัศมีใกล้กันเป็นกลุ่มเดียวกัน (BFS)
       final cluster = <StrayReport>[items[i]];
       final queue = <int>[i];
       while (queue.isNotEmpty) {
@@ -235,7 +498,6 @@ class AppStore extends ChangeNotifier {
         }
       }
 
-      // หาจุดศูนย์กลาง (centroid) ของกลุ่ม
       var sumLat = 0.0;
       var sumLng = 0.0;
       for (final s in cluster) {
@@ -244,7 +506,6 @@ class AppStore extends ChangeNotifier {
       }
       final center = LatLng(sumLat / cluster.length, sumLng / cluster.length);
 
-      // คำนวณรัศมีให้ครอบคลุมทุกหมุดในกลุ่มพร้อมขอบเผื่อ
       var maxSpread = 0.0;
       for (final s in cluster) {
         final d = distanceBetween(center, s.location);
@@ -288,22 +549,57 @@ class AppStore extends ChangeNotifier {
 
   List<DensityZone> get densityZones => computeDensityZones(strays);
 
-  void setRole(UserRole r) {
-    role = r;
-    notifyListeners();
-  }
-
   double distanceTo(LatLng p) => distanceBetween(userLocation, p);
 
   // ------------------------------------------------------- UC1 สัตว์จรจัด
-  void addStray(StrayReport r) {
-    strays.insert(0, r);
-    notifyListeners();
+  Future<String?> addStray(StrayReport r) async {
+    if (!firebaseReady) {
+      strays.insert(0, r);
+      notifyListeners();
+      return null;
+    }
+    try {
+      String? imageUrl = r.imageUrl;
+      if (r.image != null) {
+        imageUrl = await FirebaseMediaService.uploadImage(
+          bytes: r.image!,
+          storagePath: 'stray_reports/${r.id}.jpg',
+        );
+      }
+      final toSave = StrayReport(
+        id: r.id,
+        type: r.type,
+        description: r.description,
+        symptoms: r.symptoms,
+        status: r.status,
+        location: r.location,
+        reportedAt: r.reportedAt,
+        imageUrl: imageUrl,
+        reportedByUid: currentUser?.id ?? '',
+        reportedByName: currentUser?.name ?? '',
+        isSample: r.isSample,
+      );
+      await _db.collection('stray_reports').doc(r.id).set(toSave.toMap());
+      return null;
+    } catch (e) {
+      return 'บันทึกตำแหน่งสัตว์จรจัดไม่สำเร็จ: $e';
+    }
   }
 
-  void removeStray(String id) {
-    strays.removeWhere((s) => s.id == id);
-    notifyListeners();
+  Future<String?> removeStray(String id) async {
+    final target = strays.where((s) => s.id == id).firstOrNull;
+    if (!firebaseReady) {
+      strays.removeWhere((s) => s.id == id);
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _db.collection('stray_reports').doc(id).delete();
+      await FirebaseMediaService.deleteByUrl(target?.imageUrl);
+      return null;
+    } catch (e) {
+      return 'ลบรายงานไม่สำเร็จ: $e';
+    }
   }
 
   /// สัตว์จรจัดเรียงจากใกล้ไปไกล
@@ -312,41 +608,182 @@ class AppStore extends ChangeNotifier {
           distanceTo(a.location).compareTo(distanceTo(b.location)));
 
   // --------------------------------------------------------- UC2 สัตว์หาย
-  void addLostPet(LostPet p) {
-    lostPets.insert(0, p);
-    notifyListeners();
+  Future<String?> addLostPet(LostPet p) async {
+    if (!firebaseReady) {
+      lostPets.insert(0, p);
+      notifyListeners();
+      return null;
+    }
+    try {
+      final rawImages = p.allImages;
+      var imageUrls = p.allImageUrls;
+      if (rawImages.isNotEmpty) {
+        imageUrls = await FirebaseMediaService.uploadMultipleImages(
+          images: rawImages,
+          folderPath: 'lost_pets/${p.id}',
+        );
+      }
+
+      // คำนวณลายเซ็นภาพ (Color Histogram + aHash) เพื่อเก็บลง Firestore
+      // ช่วยให้ระบบวิเคราะห์ความคล้ายคลึงทำงานได้ทันทีบนทุกอุปกรณ์โดยไม่ติด CORS
+      Map<String, dynamic>? sigMap = p.signatureData;
+      if (sigMap == null && p.primaryImage != null) {
+        final sig = await compute(SimilarityService.fromBytes, p.primaryImage!);
+        sigMap = sig?.toMap();
+      }
+
+      final toSave = LostPet(
+        id: p.id,
+        name: p.name,
+        type: p.type,
+        breed: p.breed,
+        age: p.age,
+        disease: p.disease,
+        lostAt: p.lostAt,
+        lastSeenPlace: p.lastSeenPlace,
+        contact: p.contact,
+        imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
+        imageUrls: imageUrls,
+        ownerUid: currentUser?.id ?? '',
+        status: p.status,
+        signatureData: sigMap,
+        seedColor: p.seedColor,
+      );
+
+      await _db.collection('lost_pets').doc(p.id).set(toSave.toMap());
+      return null;
+    } catch (e) {
+      return 'สร้างประกาศสัตว์หายไม่สำเร็จ: $e';
+    }
   }
 
-  void removeLostPet(String id) {
-    lostPets.removeWhere((p) => p.id == id);
-    notifyListeners();
+  Future<String?> removeLostPet(String id) async {
+    final target = lostPets.where((p) => p.id == id).firstOrNull;
+    if (!firebaseReady) {
+      lostPets.removeWhere((p) => p.id == id);
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _db.collection('lost_pets').doc(id).delete();
+      for (final url in target?.allImageUrls ?? const <String>[]) {
+        await FirebaseMediaService.deleteByUrl(url);
+      }
+      return null;
+    } catch (e) {
+      return 'ลบประกาศไม่สำเร็จ: $e';
+    }
   }
 
   // ------------------------------------------------------- UC3 หาบ้าน
-  void addAdoption(AdoptionPet p) {
-    adoptions.insert(0, p);
-    notifyListeners();
+  Future<String?> addAdoption(AdoptionPet p) async {
+    if (!firebaseReady) {
+      adoptions.insert(0, p);
+      notifyListeners();
+      return null;
+    }
+    try {
+      String? imageUrl = p.imageUrl;
+      if (p.image != null) {
+        imageUrl = await FirebaseMediaService.uploadImage(
+          bytes: p.image!,
+          storagePath: 'adoptions/${p.id}.jpg',
+        );
+      }
+      final toSave = AdoptionPet(
+        id: p.id,
+        name: p.name,
+        type: p.type,
+        breed: p.breed,
+        age: p.age,
+        sex: p.sex,
+        vaccinated: p.vaccinated,
+        sterilized: p.sterilized,
+        health: p.health,
+        foundationId: p.foundationId,
+        location: p.location,
+        imageUrl: imageUrl,
+        createdByUid: currentUser?.id ?? '',
+        status: p.status,
+        createdAt: p.createdAt,
+      );
+      await _db.collection('adoptions').doc(p.id).set(toSave.toMap());
+      return null;
+    } catch (e) {
+      return 'สร้างประกาศหาบ้านไม่สำเร็จ: $e';
+    }
   }
 
-  void removeAdoption(String id) {
-    adoptions.removeWhere((a) => a.id == id);
-    requestedAdoptionIds.remove(id);
-    notifyListeners();
+  Future<String?> removeAdoption(String id) async {
+    final target = adoptions.where((a) => a.id == id).firstOrNull;
+    if (!firebaseReady) {
+      adoptions.removeWhere((a) => a.id == id);
+      requestedAdoptionIds.remove(id);
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _db.collection('adoptions').doc(id).delete();
+      await FirebaseMediaService.deleteByUrl(target?.imageUrl);
+      return null;
+    } catch (e) {
+      return 'ลบประกาศหาบ้านไม่สำเร็จ: $e';
+    }
   }
 
   bool hasRequestedAdoption(String adoptionId) =>
       requestedAdoptionIds.contains(adoptionId);
 
-  void submitAdoptionInterest(String adoptionId) {
-    requestedAdoptionIds.add(adoptionId);
-    notifyListeners();
+  Future<String?> submitAdoptionRequest({
+    required AdoptionPet pet,
+    required String requesterName,
+    required String phone,
+    String note = '',
+  }) async {
+    final req = AdoptionRequest(
+      id: _newId('req'),
+      adoptionId: pet.id,
+      petName: pet.name,
+      foundationId: pet.foundationId,
+      requesterUid: currentUser?.id ?? '',
+      requesterName: requesterName.trim(),
+      phone: phone.trim(),
+      note: note.trim(),
+    );
+
+    if (!firebaseReady) {
+      adoptionRequests.insert(0, req);
+      requestedAdoptionIds.add(pet.id);
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _db.collection('adoption_requests').doc(req.id).set(req.toMap());
+      requestedAdoptionIds.add(pet.id);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'ส่งคำขอรับเลี้ยงไม่สำเร็จ: $e';
+    }
   }
 
-  void removeFoundation(String id) {
-    foundations.removeWhere((f) => f.id == id);
-    notifyListeners();
+  Future<String?> updateAdoptionRequestStatus(
+    String requestId,
+    String status,
+  ) async {
+    if (!firebaseReady) return null;
+    try {
+      await _db.collection('adoption_requests').doc(requestId).update({
+        'status': status,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return null;
+    } catch (e) {
+      return 'อัปเดตสถานะคำขอไม่สำเร็จ: $e';
+    }
   }
 
+  // ---------------------------------------------------- UC4 มูลนิธิ (Admin)
   Foundation? foundationById(String id) {
     for (final f in foundations) {
       if (f.id == id) return f;
@@ -361,197 +798,218 @@ class AppStore extends ChangeNotifier {
   List<Foundation> nearestFoundations() => approvedFoundations
     ..sort((a, b) => distanceTo(a.location).compareTo(distanceTo(b.location)));
 
-  // ---------------------------------------------------- UC4 มูลนิธิ (Admin)
   /// คืนค่าข้อความผิดพลาด หรือ null ถ้าบันทึกสำเร็จ
-  String? saveFoundation(Foundation f) {
+  Future<String?> saveFoundation(Foundation f) async {
     final dup = foundations.any((o) =>
         o.id != f.id &&
         (o.name.trim() == f.name.trim() ||
             o.licenseNo.trim() == f.licenseNo.trim()));
     if (dup) return 'ข้อมูลซ้ำ: ชื่อมูลนิธิหรือเลขที่ใบอนุญาตมีอยู่ในระบบแล้ว';
 
-    final i = foundations.indexWhere((o) => o.id == f.id);
-    if (i >= 0) {
-      foundations[i] = f;
-    } else {
-      foundations.add(f);
+    if (!firebaseReady) {
+      final i = foundations.indexWhere((o) => o.id == f.id);
+      if (i >= 0) {
+        foundations[i] = f;
+      } else {
+        foundations.add(f);
+      }
+      notifyListeners();
+      return null;
     }
-    notifyListeners();
-    return null;
+
+    try {
+      String? documentUrl = f.documentUrl;
+      if (f.document != null) {
+        documentUrl = await FirebaseMediaService.uploadImage(
+          bytes: f.document!,
+          storagePath: 'foundation_docs/${f.id}.jpg',
+        );
+      }
+      final toSave = f.copyWith(
+        documentUrl: documentUrl,
+        createdByUid: f.createdByUid.isEmpty
+            ? (currentUser?.id ?? '')
+            : f.createdByUid,
+      );
+      await _db.collection('foundations').doc(f.id).set(toSave.toMap());
+      return null;
+    } catch (e) {
+      return 'บันทึกข้อมูลมูลนิธิไม่สำเร็จ: $e';
+    }
   }
 
-  void setFoundationApproved(String id, bool approved) {
-    final i = foundations.indexWhere((o) => o.id == id);
-    if (i < 0) return;
-    foundations[i] = foundations[i].copyWith(approved: approved);
-    notifyListeners();
+  Future<String?> setFoundationApproved(String id, bool approved) async {
+    if (!firebaseReady) {
+      final i = foundations.indexWhere((o) => o.id == id);
+      if (i >= 0) {
+        foundations[i] = foundations[i].copyWith(approved: approved);
+        notifyListeners();
+      }
+      return null;
+    }
+    try {
+      await _db.collection('foundations').doc(id).update({
+        'approved': approved,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return null;
+    } catch (e) {
+      return 'อัปเดตสถานะมูลนิธิไม่สำเร็จ: $e';
+    }
   }
 
-  String newId(String prefix) => _newId(prefix);
+  Future<String?> removeFoundation(String id) async {
+    final target = foundations.where((f) => f.id == id).firstOrNull;
+    if (!firebaseReady) {
+      foundations.removeWhere((f) => f.id == id);
+      notifyListeners();
+      return null;
+    }
+    try {
+      await _db.collection('foundations').doc(id).delete();
+      await FirebaseMediaService.deleteByUrl(target?.documentUrl);
+      return null;
+    } catch (e) {
+      return 'ลบข้อมูลมูลนิธิไม่สำเร็จ: $e';
+    }
+  }
 
-  // ------------------------------------------------------- ข้อมูลตัวอย่าง
-  void _seed() {
-    LatLng near(double dLat, double dLng) => LatLng(
-        defaultLocation.latitude + dLat, defaultLocation.longitude + dLng);
-    final now = DateTime.now();
+  // ------------------------------------------------ เติมข้อมูลตั้งต้นลง Firestore
+  /// สำหรับผู้ดูแลระบบเติมข้อมูลตัวอย่างเริ่มต้น (พื้นที่ ม.รามคำแหง หัวหมาก)
+  Future<String?> seedSampleDataToFirestore() async {
+    if (!firebaseReady) return 'ยังไม่ได้เชื่อมต่อ Firebase';
+    try {
+      final batch = _db.batch();
+      final center = defaultLocation;
+      LatLng at(double dLat, double dLng) =>
+          LatLng(center.latitude + dLat, center.longitude + dLng);
+      final now = DateTime.now();
 
-    strays.addAll(_buildSampleStrays(defaultLocation));
+      final f1 = Foundation(
+        id: 'foundation-rakjorn',
+        name: 'มูลนิธิรักษ์น้องจร',
+        address: 'แขวงหัวหมาก เขตบางกะปิ กรุงเทพฯ',
+        licenseNo: 'มน.0001/2565',
+        email: 'contact@rakjorn.org',
+        location: at(0.008, 0.005),
+        approved: true,
+        createdByUid: currentUser?.id ?? '',
+      );
+      final f2 = Foundation(
+        id: 'foundation-baanoon',
+        name: 'มูลนิธิบ้านอุ่นสัตว์',
+        address: 'แขวงรามคำแหง เขตบางกะปิ กรุงเทพฯ',
+        licenseNo: 'มน.0042/2566',
+        email: 'hello@baanoon.org',
+        location: at(0.015, -0.006),
+        approved: true,
+        createdByUid: currentUser?.id ?? '',
+      );
+      final f3 = Foundation(
+        id: 'foundation-catvolunteer',
+        name: 'กลุ่มอาสาช่วยแมวจร',
+        address: 'เขตสวนหลวง กรุงเทพฯ',
+        licenseNo: 'มน.0107/2568',
+        email: 'catvolunteer@example.com',
+        location: at(-0.012, 0.004),
+        approved: false,
+        createdByUid: currentUser?.id ?? '',
+      );
+      for (final f in [f1, f2, f3]) {
+        batch.set(_db.collection('foundations').doc(f.id), f.toMap());
+      }
 
-    lostPets.addAll([
-      LostPet(
-        id: _newId('l'),
-        name: 'สุนัขสีน้ำตาล',
-        type: AnimalType.dog,
-        breed: 'ไทยหลังอาน',
-        lostAt: now.subtract(const Duration(days: 2)),
-        lastSeenPlace: 'ซอยพหลโยธิน 7',
-        contact: '081-234-5678',
-        seedColor: 0x8B5A2B,
-      ),
-      LostPet(
-        id: _newId('l'),
-        name: 'สุนัขสีน้ำตาลอ่อน',
-        type: AnimalType.dog,
-        breed: 'โกลเด้น รีทรีฟเวอร์',
-        lostAt: now.subtract(const Duration(days: 4)),
-        lastSeenPlace: 'สวนสันติภาพ',
-        contact: '089-111-2222',
-        seedColor: 0xC8A27A,
-      ),
-      LostPet(
-        id: _newId('l'),
-        name: 'สุนัขพันธุ์ผสม',
-        type: AnimalType.dog,
-        breed: 'พันธุ์ผสม',
-        lostAt: now.subtract(const Duration(days: 6)),
-        lastSeenPlace: 'ตลาดรางน้ำ',
-        contact: '086-333-4444',
-        seedColor: 0x6B6B6B,
-      ),
-      LostPet(
-        id: _newId('l'),
-        name: 'แมวสีขาว "มะลิ"',
-        type: AnimalType.cat,
-        breed: 'ขาวมณี',
-        lostAt: now.subtract(const Duration(days: 1)),
-        lastSeenPlace: 'คอนโดใกล้ BTS สนามเป้า',
-        contact: '090-555-6666',
-        seedColor: 0xF2EFEA,
-      ),
-    ]);
+      final sampleStrays = [
+        StrayReport(
+          id: 'sample-stray-1',
+          type: AnimalType.dog,
+          description: 'สีน้ำตาล หน้า ม.รามคำแหง',
+          status: StrayStatus.normal,
+          location: at(0.0022, 0.0020),
+          reportedAt: now.subtract(const Duration(minutes: 15)),
+          reportedByUid: currentUser?.id ?? '',
+          reportedByName: currentUser?.name ?? 'ระบบตัวอย่าง',
+          isSample: true,
+        ),
+        StrayReport(
+          id: 'sample-stray-2',
+          type: AnimalType.dog,
+          description: 'สีขาวดำ ซอยรามคำแหง 24',
+          symptoms: 'ผอม ไม่มีปลอกคอ ต้องการอาหาร',
+          status: StrayStatus.sick,
+          location: at(0.0028, 0.0026),
+          reportedAt: now.subtract(const Duration(minutes: 45)),
+          reportedByUid: currentUser?.id ?? '',
+          reportedByName: currentUser?.name ?? 'ระบบตัวอย่าง',
+          isSample: true,
+        ),
+        StrayReport(
+          id: 'sample-stray-3',
+          type: AnimalType.cat,
+          description: 'สีเทา ขาหลังมีแผล',
+          symptoms: 'มีแผลถลอกที่ขาหลังซ้าย',
+          status: StrayStatus.injured,
+          location: at(0.0019, 0.0029),
+          reportedAt: now.subtract(const Duration(hours: 1)),
+          reportedByUid: currentUser?.id ?? '',
+          reportedByName: currentUser?.name ?? 'ระบบตัวอย่าง',
+          isSample: true,
+        ),
+        StrayReport(
+          id: 'sample-stray-4',
+          type: AnimalType.cat,
+          description: 'สีส้มลายเสือ หลัง กกท.',
+          symptoms: 'ขาหลังเจ็บ เดินกะเผลก',
+          status: StrayStatus.injured,
+          location: at(-0.0032, 0.0025),
+          reportedAt: now.subtract(const Duration(hours: 2)),
+          reportedByUid: currentUser?.id ?? '',
+          reportedByName: currentUser?.name ?? 'ระบบตัวอย่าง',
+          isSample: true,
+        ),
+      ];
+      for (final s in sampleStrays) {
+        batch.set(_db.collection('stray_reports').doc(s.id), s.toMap());
+      }
 
-    final f1 = Foundation(
-      id: _newId('f'),
-      name: 'มูลนิธิรักษ์น้องจร',
-      address: 'แขวงพญาไท เขตพญาไท กรุงเทพฯ',
-      licenseNo: 'มน.0001/2565',
-      email: 'contact@rakjorn.org',
-      location: near(0.008, 0.005),
-      approved: true,
-    );
-    final f2 = Foundation(
-      id: _newId('f'),
-      name: 'มูลนิธิบ้านอุ่นสัตว์',
-      address: 'แขวงสามเสนใน เขตพญาไท กรุงเทพฯ',
-      licenseNo: 'มน.0042/2566',
-      email: 'hello@baanoon.org',
-      location: near(0.015, -0.006),
-      approved: true,
-    );
-    final f3 = Foundation(
-      id: _newId('f'),
-      name: 'กลุ่มอาสาช่วยแมวจร',
-      address: 'เขตราชเทวี กรุงเทพฯ',
-      licenseNo: 'มน.0107/2568',
-      email: 'catvolunteer@example.com',
-      location: near(-0.012, 0.004),
-    );
-    foundations.addAll([f1, f2, f3]);
+      final sampleAdoptions = [
+        AdoptionPet(
+          id: 'sample-adopt-1',
+          name: 'ข้าวตัง',
+          type: AnimalType.dog,
+          breed: 'พันธุ์ผสม',
+          age: '1 ปี',
+          sex: 'ผู้',
+          vaccinated: true,
+          sterilized: false,
+          health: 'แข็งแรง ร่าเริง เข้ากับเด็กได้ดี',
+          foundationId: f1.id,
+          location: f1.location,
+          createdByUid: currentUser?.id ?? '',
+        ),
+        AdoptionPet(
+          id: 'sample-adopt-2',
+          name: 'ส้มจี๊ด',
+          type: AnimalType.cat,
+          breed: 'แมวส้ม',
+          age: '6 เดือน',
+          sex: 'เมีย',
+          vaccinated: true,
+          sterilized: true,
+          health: 'สุขภาพดี ขี้อ้อน',
+          foundationId: f2.id,
+          location: f2.location,
+          createdByUid: currentUser?.id ?? '',
+        ),
+      ];
+      for (final a in sampleAdoptions) {
+        batch.set(_db.collection('adoptions').doc(a.id), a.toMap());
+      }
 
-    adoptions.addAll([
-      AdoptionPet(
-        id: _newId('a'),
-        name: 'ข้าวตัง',
-        type: AnimalType.dog,
-        breed: 'พันธุ์ผสม',
-        age: '1 ปี',
-        sex: 'ผู้',
-        vaccinated: true,
-        sterilized: false,
-        health: 'แข็งแรง ร่าเริง เข้ากับเด็กได้ดี',
-        foundationId: f1.id,
-        location: f1.location,
-      ),
-      AdoptionPet(
-        id: _newId('a'),
-        name: 'ส้มจี๊ด',
-        type: AnimalType.cat,
-        breed: 'แมวส้ม',
-        age: '6 เดือน',
-        sex: 'เมีย',
-        vaccinated: true,
-        sterilized: true,
-        health: 'สุขภาพดี ขี้อ้อน',
-        foundationId: f2.id,
-        location: f2.location,
-      ),
-      AdoptionPet(
-        id: _newId('a'),
-        name: 'ถั่วดำ',
-        type: AnimalType.dog,
-        breed: 'ไทย',
-        age: '3 ปี',
-        sex: 'เมีย',
-        vaccinated: false,
-        sterilized: true,
-        health: 'ขาหน้าซ้ายเคยหัก รักษาหายแล้ว',
-        foundationId: f1.id,
-        location: f1.location,
-      ),
-    ]);
-
-    userPets.addAll([
-      UserPet(
-        id: _newId('up'),
-        petCode: 'HJ-2569-001',
-        name: 'ลัคกี้',
-        type: AnimalType.dog,
-        breed: 'ชิบะอินุ',
-        microchipNo: '900115002348912',
-        physicalFeatures: 'สีส้ม หางม้วน ปลายหูดำ มีปานดำที่ลิ้น',
-      ),
-    ]);
-
-    registeredUsers.addAll([
-      AppUser(
-        id: _newId('u'),
-        name: 'คุณใจดี รักสัตว์',
-        email: 'user@hugjorn.com',
-        password: 'password123',
-        role: UserRole.member,
-        phone: '081-234-5678',
-      ),
-      AppUser(
-        id: _newId('u'),
-        name: 'สมศรี มีเมตตา',
-        email: 'foundation@hugjorn.com',
-        password: 'password123',
-        role: UserRole.foundation,
-        foundationName: 'มูลนิธิรักษ์น้องจร',
-        phone: '089-876-5432',
-      ),
-      AppUser(
-        id: _newId('u'),
-        name: 'ผู้ดูแลระบบ HUG JORN',
-        email: 'admin@hugjorn.com',
-        password: 'admin123',
-        role: UserRole.admin,
-        phone: '02-111-9999',
-      ),
-    ]);
-
-    // เข้าสู่ระบบเริ่มต้นด้วยผู้ใช้ตัวอย่าง
-    currentUser = registeredUsers.first;
-    role = currentUser!.role;
+      await batch.commit();
+      return null;
+    } catch (e) {
+      return 'เติมข้อมูลตัวอย่างไม่สำเร็จ: $e';
+    }
   }
 }

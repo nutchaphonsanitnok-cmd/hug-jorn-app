@@ -28,6 +28,7 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   bool _sterilized = false;
   Uint8List? _image;
   String? _foundationId;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -47,7 +48,7 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   String? _required(String? v) =>
       (v == null || v.trim().isEmpty) ? 'กรุณากรอกข้อมูล' : null;
 
-  void _save() {
+  Future<void> _save() async {
     final valid = _formKey.currentState!.validate();
     final errors = <String>[
       if (_image == null) 'อัปโหลดรูปภาพ',
@@ -60,8 +61,9 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
     }
     if (!valid) return;
 
+    setState(() => _saving = true);
     final f = _store.foundationById(_foundationId!)!;
-    _store.addAdoption(AdoptionPet(
+    final err = await _store.addAdoption(AdoptionPet(
       id: _store.newId('a'),
       name: _name.text.trim(),
       type: _type,
@@ -75,6 +77,13 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
       location: f.location,
       image: _image,
     ));
+    if (!mounted) return;
+    setState(() => _saving = false);
+
+    if (err != null) {
+      showSnack(context, err);
+      return;
+    }
     showSnack(context, 'สร้างประกาศสำเร็จ');
     Navigator.pop(context);
   }
@@ -178,7 +187,15 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
                   ),
                   const SizedBox(height: 24),
                   FilledButton(
-                      onPressed: _save, child: const Text('บันทึกประกาศ')),
+                    onPressed: _saving ? null : _save,
+                    child: _saving
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2.4),
+                          )
+                        : const Text('บันทึกประกาศ'),
+                  ),
                 ],
               ),
             ),

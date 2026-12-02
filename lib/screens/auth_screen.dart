@@ -5,7 +5,7 @@ import '../models/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
-/// หน้าจอเข้าสู่ระบบและลงทะเบียนสมาชิก HUG JORN
+/// หน้าจอเข้าสู่ระบบและลงทะเบียนสมาชิก HUG JORN (เชื่อมต่อ Firebase Authentication)
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key, this.onSuccess});
   final VoidCallback? onSuccess;
@@ -17,10 +17,11 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   final _store = AppStore.instance;
   bool _isLogin = true; // true = Login, false = Register
+  bool _loading = false;
 
   // Login controllers
-  final _loginEmailCtrl = TextEditingController(text: 'user@hugjorn.com');
-  final _loginPassCtrl = TextEditingController(text: 'password123');
+  final _loginEmailCtrl = TextEditingController();
+  final _loginPassCtrl = TextEditingController();
   bool _hideLoginPass = true;
 
   // Register controllers
@@ -46,7 +47,7 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  void _submitLogin() {
+  Future<void> _submitLogin() async {
     final email = _loginEmailCtrl.text.trim();
     final pass = _loginPassCtrl.text;
 
@@ -55,18 +56,21 @@ class _AuthScreenState extends State<AuthScreen> {
       return;
     }
 
-    final err = _store.login(email, pass);
+    setState(() => _loading = true);
+    final err = await _store.login(email, pass);
+    if (!mounted) return;
+    setState(() => _loading = false);
+
     if (err != null) {
       showSnack(context, err);
       return;
     }
 
-    showSnack(
-        context, 'ยินดีต้อนรับคุณ ${_store.currentUser?.name ?? ''} 🐾');
+    showSnack(context, 'เข้าสู่ระบบสำเร็จ ยินดีต้อนรับสู่ HUG JORN 🐾');
     widget.onSuccess?.call();
   }
 
-  void _submitRegister() {
+  Future<void> _submitRegister() async {
     final name = _regNameCtrl.text.trim();
     final email = _regEmailCtrl.text.trim();
     final phone = _regPhoneCtrl.text.trim();
@@ -99,7 +103,8 @@ class _AuthScreenState extends State<AuthScreen> {
       return;
     }
 
-    final err = _store.register(
+    setState(() => _loading = true);
+    final err = await _store.register(
       name: name,
       email: email,
       password: pass,
@@ -108,6 +113,8 @@ class _AuthScreenState extends State<AuthScreen> {
       foundationName:
           _selectedRole == UserRole.foundation ? foundation : '',
     );
+    if (!mounted) return;
+    setState(() => _loading = false);
 
     if (err != null) {
       showSnack(context, err);
@@ -118,13 +125,55 @@ class _AuthScreenState extends State<AuthScreen> {
     widget.onSuccess?.call();
   }
 
-  void _fillQuickLogin(String email, String pass) {
-    setState(() {
-      _isLogin = true;
-      _loginEmailCtrl.text = email;
-      _loginPassCtrl.text = pass;
-    });
-    _submitLogin();
+  Future<void> _forgotPassword() async {
+    final ctrl = TextEditingController(text: _loginEmailCtrl.text.trim());
+    final email = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.cream,
+        title: const Text('กู้คืนรหัสผ่าน'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'กรอกอีเมลที่ใช้ลงทะเบียน ระบบจะส่งลิงก์ตั้งรหัสผ่านใหม่ไปให้ทางอีเมล',
+              style: TextStyle(fontSize: 13, color: AppColors.muted),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                hintText: 'example@email.com',
+                prefixIcon: Icon(Icons.email_outlined, size: 20),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(100, 42)),
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('ส่งลิงก์'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+
+    if (email == null || email.isEmpty || !mounted) return;
+    final err = await _store.sendPasswordReset(email);
+    if (!mounted) return;
+    if (err != null) {
+      showSnack(context, err);
+    } else {
+      showSnack(context, 'ส่งลิงก์รีเซ็ตรหัสผ่านไปที่ $email แล้ว');
+    }
   }
 
   @override
@@ -140,7 +189,6 @@ class _AuthScreenState extends State<AuthScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Logo + Greeting
                   Hero(
                     tag: 'app_logo',
                     child: Image.asset(
@@ -172,7 +220,6 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                   const SizedBox(height: 24),
 
-                  // Card Container
                   Container(
                     padding: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
@@ -190,7 +237,6 @@ class _AuthScreenState extends State<AuthScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Toggle Tab: เข้าสู่ระบบ / ลงทะเบียน
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
@@ -218,50 +264,10 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                         ),
                         const SizedBox(height: 20),
-
-                        // Form
                         _isLogin ? _buildLoginForm() : _buildRegisterForm(),
                       ],
                     ),
                   ),
-
-                  // Quick login buttons
-                  if (_isLogin) ...[
-                    const SizedBox(height: 20),
-                    const Text(
-                      '— หรือเลือกเข้าสู่ระบบด่วนสำหรับการทดสอบ —',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF8A7B6C)),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        _quickChip(
-                          icon: Icons.person_outline,
-                          label: 'สมาชิกทั่วไป',
-                          color: const Color(0xFF8BC34A),
-                          onTap: () => _fillQuickLogin(
-                              'user@hugjorn.com', 'password123'),
-                        ),
-                        _quickChip(
-                          icon: Icons.account_balance_outlined,
-                          label: 'เจ้าหน้าที่มูลนิธิ',
-                          color: const Color(0xFFF5D06F),
-                          onTap: () => _fillQuickLogin(
-                              'foundation@hugjorn.com', 'password123'),
-                        ),
-                        _quickChip(
-                          icon: Icons.admin_panel_settings_outlined,
-                          label: 'แอดมิน (Admin)',
-                          color: const Color(0xFFE3A4BD),
-                          onTap: () => _fillQuickLogin(
-                              'admin@hugjorn.com', 'admin123'),
-                        ),
-                      ],
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -271,12 +277,13 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-  Widget _toggleTab(
-      {required String title,
-      required bool isActive,
-      required VoidCallback onTap}) {
+  Widget _toggleTab({
+    required String title,
+    required bool isActive,
+    required VoidCallback onTap,
+  }) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: _loading ? null : onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -324,6 +331,7 @@ class _AuthScreenState extends State<AuthScreen> {
         TextField(
           controller: _loginPassCtrl,
           obscureText: _hideLoginPass,
+          onSubmitted: (_) => _loading ? null : _submitLogin(),
           decoration: InputDecoration(
             hintText: 'กรอกรหัสผ่านของคุณ',
             prefixIcon: const Icon(Icons.lock_outline, size: 20),
@@ -339,7 +347,17 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 24),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: _loading ? null : _forgotPassword,
+            child: const Text(
+              'ลืมรหัสผ่าน?',
+              style: TextStyle(fontSize: 12, color: AppColors.berry),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
         FilledButton(
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(50),
@@ -348,9 +366,15 @@ class _AuthScreenState extends State<AuthScreen> {
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
-          onPressed: _submitLogin,
-          child: const Text('เข้าสู่ระบบ',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          onPressed: _loading ? null : _submitLogin,
+          child: _loading
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.4),
+                )
+              : const Text('เข้าสู่ระบบ',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         ),
       ],
     );
@@ -442,33 +466,22 @@ class _AuthScreenState extends State<AuthScreen> {
         FilledButton(
           style: FilledButton.styleFrom(
             minimumSize: const Size.fromHeight(50),
-            backgroundColor: const Color(0xFFE3A4BD), // สีชมพูนม
+            backgroundColor: const Color(0xFFE3A4BD),
             foregroundColor: AppColors.brown,
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
-          onPressed: _submitRegister,
-          child: const Text('สมัครสมาชิกและเข้าสู่ระบบ',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          onPressed: _loading ? null : _submitRegister,
+          child: _loading
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.4),
+                )
+              : const Text('สมัครสมาชิกและเข้าสู่ระบบ',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         ),
       ],
-    );
-  }
-
-  Widget _quickChip({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return ActionChip(
-      avatar: Icon(icon, size: 16, color: AppColors.brown),
-      label: Text(label,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-      backgroundColor: color.withValues(alpha: 0.22),
-      side: BorderSide(color: color.withValues(alpha: 0.6)),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      onPressed: onTap,
     );
   }
 

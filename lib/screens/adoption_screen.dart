@@ -100,7 +100,10 @@ class _AdoptionCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           PhotoBox(
-              bytes: pet.image, height: 150, width: double.infinity),
+              bytes: pet.image,
+              imageUrl: pet.imageUrl,
+              height: 150,
+              width: double.infinity),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -144,6 +147,7 @@ class _AdoptionCard extends StatelessWidget {
               children: [
                 PhotoBox(
                     bytes: pet.image,
+                    imageUrl: pet.imageUrl,
                     height: 200,
                     width: double.infinity,
                     radius: 16),
@@ -229,8 +233,18 @@ class _AdoptionCard extends StatelessWidget {
         foundationEmail: f?.email ?? '',
         initialName: user?.name ?? '',
         initialPhone: user?.phone ?? '',
-        onSubmit: () {
-          store.submitAdoptionInterest(pet.id);
+        onSubmit: (name, phone, note) async {
+          final err = await store.submitAdoptionRequest(
+            pet: pet,
+            requesterName: name,
+            phone: phone,
+            note: note,
+          );
+          if (!context.mounted) return;
+          if (err != null) {
+            showSnack(context, err);
+            return;
+          }
           showSnack(
             context,
             'ส่งคำขอรับเลี้ยง "${pet.name}" แล้ว มูลนิธิจะติดต่อกลับ${f != null ? ' (${f.email})' : ''}',
@@ -256,7 +270,7 @@ class _AdoptionInquiryDialog extends StatefulWidget {
   final String foundationEmail;
   final String initialName;
   final String initialPhone;
-  final VoidCallback onSubmit;
+  final Future<void> Function(String name, String phone, String note) onSubmit;
 
   @override
   State<_AdoptionInquiryDialog> createState() => _AdoptionInquiryDialogState();
@@ -266,6 +280,7 @@ class _AdoptionInquiryDialogState extends State<_AdoptionInquiryDialog> {
   late final _nameCtrl = TextEditingController(text: widget.initialName);
   late final _phoneCtrl = TextEditingController(text: widget.initialPhone);
   final _noteCtrl = TextEditingController();
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -313,21 +328,34 @@ class _AdoptionInquiryDialogState extends State<_AdoptionInquiryDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _submitting ? null : () => Navigator.pop(context),
           child: const Text('ยกเลิก'),
         ),
         FilledButton(
           style: FilledButton.styleFrom(minimumSize: const Size(110, 42)),
-          onPressed: () {
-            final digits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
-            if (_nameCtrl.text.trim().isEmpty || digits.length < 9) {
-              showSnack(context, 'กรุณากรอกชื่อและเบอร์โทรที่ถูกต้อง');
-              return;
-            }
-            Navigator.pop(context);
-            widget.onSubmit();
-          },
-          child: const Text('ส่งคำขอ'),
+          onPressed: _submitting
+              ? null
+              : () async {
+                  final digits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+                  if (_nameCtrl.text.trim().isEmpty || digits.length < 9) {
+                    showSnack(context, 'กรุณากรอกชื่อและเบอร์โทรที่ถูกต้อง');
+                    return;
+                  }
+                  setState(() => _submitting = true);
+                  await widget.onSubmit(
+                    _nameCtrl.text.trim(),
+                    _phoneCtrl.text.trim(),
+                    _noteCtrl.text.trim(),
+                  );
+                  if (context.mounted) Navigator.pop(context);
+                },
+          child: _submitting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('ส่งคำขอ'),
         ),
       ],
     );

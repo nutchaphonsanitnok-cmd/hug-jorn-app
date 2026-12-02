@@ -77,7 +77,13 @@ class FoundationAdminScreen extends StatelessWidget {
                       Switch(
                         value: f.approved,
                         activeTrackColor: AppColors.green,
-                        onChanged: (v) => store.setFoundationApproved(f.id, v),
+                        onChanged: (v) async {
+                          final err =
+                              await store.setFoundationApproved(f.id, v);
+                          if (err != null && context.mounted) {
+                            showSnack(context, err);
+                          }
+                        },
                       ),
                     ],
                   ),
@@ -116,6 +122,7 @@ class _FoundationFormScreenState extends State<FoundationFormScreen> {
           .toStringAsFixed(5));
   late Uint8List? _document = widget.existing?.document;
   late bool _approved = widget.existing?.approved ?? true;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -134,9 +141,10 @@ class _FoundationFormScreenState extends State<FoundationFormScreen> {
     return null;
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
+    setState(() => _saving = true);
     final f = Foundation(
       id: widget.existing?.id ?? _store.newId('f'),
       name: _name.text.trim(),
@@ -146,8 +154,12 @@ class _FoundationFormScreenState extends State<FoundationFormScreen> {
       location: LatLng(double.parse(_lat.text), double.parse(_lng.text)),
       approved: _approved,
       document: _document,
+      documentUrl: widget.existing?.documentUrl,
     );
-    final error = _store.saveFoundation(f);
+    final error = await _store.saveFoundation(f);
+    if (!mounted) return;
+    setState(() => _saving = false);
+
     if (error != null) {
       showSnack(context, error);
       return;
@@ -223,7 +235,16 @@ class _FoundationFormScreenState extends State<FoundationFormScreen> {
               onChanged: (v) => setState(() => _approved = v),
             ),
             const SizedBox(height: 16),
-            FilledButton(onPressed: _save, child: const Text('บันทึกข้อมูล')),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: _saving
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2.4),
+                    )
+                  : const Text('บันทึกข้อมูล'),
+            ),
           ],
         ),
       ),

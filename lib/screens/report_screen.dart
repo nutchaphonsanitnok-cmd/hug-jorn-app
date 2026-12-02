@@ -95,6 +95,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
   AnimalType _type = AnimalType.dog;
   StrayStatus? _status;
   Uint8List? _image;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -127,7 +128,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
     });
   }
 
-  void _save() {
+  Future<void> _save() async {
     // ตรวจสอบความครบถ้วนของข้อมูล (Form Validation ตามหัวข้อ 3.4.1)
     final errors = <String>[
       if (!_pinConfirmed) 'ยืนยันตำแหน่งบนแผนที่',
@@ -140,7 +141,8 @@ class _StrayReportFormState extends State<StrayReportForm> {
       return;
     }
 
-    _store.addStray(StrayReport(
+    setState(() => _saving = true);
+    final err = await _store.addStray(StrayReport(
       id: _store.newId('s'),
       type: _type,
       description: _desc.text.trim(),
@@ -150,7 +152,14 @@ class _StrayReportFormState extends State<StrayReportForm> {
       reportedAt: DateTime.now(),
       image: _image,
     ));
-    showSnack(context, 'บันทึกตำแหน่งสัตว์จรจัดสำเร็จ ขอบคุณที่ช่วยเหลือ 🐾');
+    if (!mounted) return;
+    setState(() => _saving = false);
+
+    if (err != null) {
+      showSnack(context, err);
+      return;
+    }
+    showSnack(context, 'บันทึกตำแหน่งสัตว์จรจัดลงฐานข้อมูลสำเร็จ 🐾');
     _reset();
     widget.onSaved?.call();
   }
@@ -266,7 +275,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
           ],
         ),
         const SizedBox(height: 24),
-        _FormButtons(onCancel: _reset, onSave: _save),
+        _FormButtons(onCancel: _reset, onSave: _save, saving: _saving),
       ],
     );
   }
@@ -295,6 +304,7 @@ class _LostPetFormState extends State<LostPetForm> {
   AnimalType _type = AnimalType.dog;
   DateTime _lostAt = DateTime.now();
   Uint8List? _image;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -326,7 +336,7 @@ class _LostPetFormState extends State<LostPetForm> {
     if (d != null) setState(() => _lostAt = d);
   }
 
-  void _save() {
+  Future<void> _save() async {
     final valid = _formKey.currentState!.validate();
     if (_image == null) {
       showSnack(context, 'กรุณาอัปโหลดรูปภาพสัตว์');
@@ -334,7 +344,8 @@ class _LostPetFormState extends State<LostPetForm> {
     }
     if (!valid) return;
 
-    _store.addLostPet(LostPet(
+    setState(() => _saving = true);
+    final err = await _store.addLostPet(LostPet(
       id: _store.newId('l'),
       name: _name.text.trim(),
       type: _type,
@@ -347,6 +358,13 @@ class _LostPetFormState extends State<LostPetForm> {
       image: _image,
       images: _image != null ? [_image!] : const [],
     ));
+    if (!mounted) return;
+    setState(() => _saving = false);
+
+    if (err != null) {
+      showSnack(context, err);
+      return;
+    }
     showSnack(context, 'ประกาศตามหาสัตว์หายเรียบร้อยแล้ว');
     _reset();
     widget.onSaved?.call();
@@ -426,7 +444,7 @@ class _LostPetFormState extends State<LostPetForm> {
             decoration: const InputDecoration(hintText: '08x-xxx-xxxx'),
           ),
           const SizedBox(height: 24),
-          _FormButtons(onCancel: _reset, onSave: _save),
+          _FormButtons(onCancel: _reset, onSave: _save, saving: _saving),
         ],
       ),
     );
@@ -434,9 +452,14 @@ class _LostPetFormState extends State<LostPetForm> {
 }
 
 class _FormButtons extends StatelessWidget {
-  const _FormButtons({required this.onCancel, required this.onSave});
+  const _FormButtons({
+    required this.onCancel,
+    required this.onSave,
+    this.saving = false,
+  });
   final VoidCallback onCancel;
   final VoidCallback onSave;
+  final bool saving;
 
   @override
   Widget build(BuildContext context) {
@@ -451,14 +474,23 @@ class _FormButtons extends StatelessWidget {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14)),
             ),
-            onPressed: onCancel,
+            onPressed: saving ? null : onCancel,
             child: const Text('ยกเลิก'),
           ),
         ),
         const SizedBox(width: 12),
         Expanded(
           flex: 2,
-          child: FilledButton(onPressed: onSave, child: const Text('บันทึก')),
+          child: FilledButton(
+            onPressed: saving ? null : onSave,
+            child: saving
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                  )
+                : const Text('บันทึก'),
+          ),
         ),
       ],
     );

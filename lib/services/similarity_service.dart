@@ -12,6 +12,28 @@ class ImageSignature {
 
   /// Average Hash 8x8 = 64 บิต (null ถ้าเป็นข้อมูลจำลองที่ไม่มีรูปจริง)
   final List<bool>? hashBits;
+
+  Map<String, dynamic> toMap() => {
+        'histogram': histogram,
+        if (hashBits != null)
+          'hashBits': [for (final b in hashBits!) b ? 1 : 0],
+      };
+
+  static ImageSignature? fromMap(Map<String, dynamic>? map) {
+    if (map == null) return null;
+    final rawHist = map['histogram'];
+    if (rawHist is! List || rawHist.isEmpty) return null;
+    final hist = [for (final v in rawHist) (v as num).toDouble()];
+    final rawBits = map['hashBits'];
+    List<bool>? bits;
+    if (rawBits is List && rawBits.isNotEmpty) {
+      bits = [
+        for (final v in rawBits)
+          v is bool ? v : (v is num ? v != 0 : false),
+      ];
+    }
+    return ImageSignature(hist, bits);
+  }
 }
 
 /// ระบบวิเคราะห์ความคล้ายคลึงของอัตลักษณ์สัตว์ (เวอร์ชันต้นแบบ)

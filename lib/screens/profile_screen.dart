@@ -8,6 +8,7 @@ import '../services/map_launcher.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'adoption_form_screen.dart';
+import 'adoption_requests_screen.dart';
 import 'add_lost_pet_screen.dart';
 import 'admin_portal_screen.dart';
 import 'foundation_admin_screen.dart';
@@ -61,23 +62,40 @@ class ProfileScreen extends StatelessWidget {
                           Text(
                               '${store.currentUser?.email ?? ''} · ${store.role.label}',
                               style: const TextStyle(color: AppColors.muted)),
+                          const SizedBox(height: 6),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: store.firebaseReady
+                                      ? AppColors.green
+                                      : const Color(0xFFD9534F),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  store.firebaseReady
+                                      ? 'เชื่อมต่อ Firebase (strayanimalapp) แล้ว'
+                                      : 'โหมดออฟไลน์ (ยังไม่เชื่อมต่อ Firebase)',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
                   ],
                 ),
-              ),
-              const FieldLabel('สลับบทบาท (โหมดทดลอง)'),
-              SegmentedButton<UserRole>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: UserRole.member, label: Text('สมาชิก')),
-                  ButtonSegment(
-                      value: UserRole.foundation, label: Text('มูลนิธิ')),
-                  ButtonSegment(value: UserRole.admin, label: Text('แอดมิน')),
-                ],
-                selected: {store.role},
-                onSelectionChanged: (s) => store.setRole(s.first),
               ),
               const SizedBox(height: 16),
               ..._roleSection(context, store),
@@ -152,9 +170,11 @@ class ProfileScreen extends StatelessWidget {
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                 ),
-                onPressed: () {
-                  store.logout();
-                  showSnack(context, 'ออกจากระบบเรียบร้อยแล้ว');
+                onPressed: () async {
+                  await store.logout();
+                  if (context.mounted) {
+                    showSnack(context, 'ออกจากระบบเรียบร้อยแล้ว');
+                  }
                 },
                 icon: const Icon(Icons.logout, size: 18),
                 label: const Text('ออกจากระบบ (Logout)',
@@ -188,7 +208,11 @@ class ProfileScreen extends StatelessWidget {
               child: AppCard(
                 child: Row(
                   children: [
-                    PhotoBox(bytes: p.image, width: 48, height: 48),
+                    PhotoBox(
+                        bytes: p.image,
+                        imageUrl: p.imageUrl,
+                        width: 48,
+                        height: 48),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -249,6 +273,15 @@ class ProfileScreen extends StatelessWidget {
             onTap: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const AdoptionFormScreen())),
           ),
+          const SizedBox(height: 8),
+          _MenuTile(
+            icon: Icons.inbox_outlined,
+            title: 'ดูคำขอรับเลี้ยงจากผู้ใช้งาน',
+            subtitle:
+                'มีคำขอทั้งหมด ${store.adoptionRequests.length} รายการ (รอพิจารณา ${store.adoptionRequests.where((r) => r.status == 'pending').length})',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const AdoptionRequestsScreen())),
+          ),
         ];
       case UserRole.admin:
         return [
@@ -308,6 +341,7 @@ class _RegisterPetSheetState extends State<_RegisterPetSheet> {
   final _featureCtrl = TextEditingController();
   AnimalType _selectedType = AnimalType.dog;
   Uint8List? _imageBytes;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -318,15 +352,16 @@ class _RegisterPetSheetState extends State<_RegisterPetSheet> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (_nameCtrl.text.trim().isEmpty || _breedCtrl.text.trim().isEmpty) {
       showSnack(widget.parentContext, 'กรุณากรอกชื่อและสายพันธุ์');
       return;
     }
+    setState(() => _saving = true);
     final count = widget.store.userPets.length + 1;
     final code =
         'HJ-${DateTime.now().year + 543}-${count.toString().padLeft(3, '0')}';
-    widget.store.addUserPet(UserPet(
+    final err = await widget.store.addUserPet(UserPet(
       id: widget.store.newId('up'),
       petCode: code,
       name: _nameCtrl.text.trim(),
@@ -337,8 +372,18 @@ class _RegisterPetSheetState extends State<_RegisterPetSheet> {
       physicalFeatures: _featureCtrl.text.trim(),
       image: _imageBytes,
     ));
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (err != null) {
+      if (widget.parentContext.mounted) {
+        showSnack(widget.parentContext, err);
+      }
+      return;
+    }
     Navigator.pop(context);
-    showSnack(widget.parentContext, 'ลงทะเบียนสัตว์เลี้ยงสำเร็จ (รหัส: $code)');
+    if (widget.parentContext.mounted) {
+      showSnack(widget.parentContext, 'ลงทะเบียนสัตว์เลี้ยงสำเร็จ (รหัส: $code)');
+    }
   }
 
   @override
@@ -401,8 +446,14 @@ class _RegisterPetSheetState extends State<_RegisterPetSheet> {
               ),
               const SizedBox(height: 20),
               FilledButton(
-                onPressed: _save,
-                child: const Text('บันทึกการลงทะเบียน'),
+                onPressed: _saving ? null : _save,
+                child: _saving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.4),
+                      )
+                    : const Text('บันทึกการลงทะเบียน'),
               ),
             ],
           ),
