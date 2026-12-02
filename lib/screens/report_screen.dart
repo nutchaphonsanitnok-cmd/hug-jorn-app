@@ -288,6 +288,8 @@ class _LostPetFormState extends State<LostPetForm> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _breed = TextEditingController();
+  final _age = TextEditingController();
+  final _disease = TextEditingController();
   final _place = TextEditingController();
   final _contact = TextEditingController();
   AnimalType _type = AnimalType.dog;
@@ -296,7 +298,7 @@ class _LostPetFormState extends State<LostPetForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _breed, _place, _contact]) {
+    for (final c in [_name, _breed, _age, _disease, _place, _contact]) {
       c.dispose();
     }
     super.dispose();
@@ -304,7 +306,7 @@ class _LostPetFormState extends State<LostPetForm> {
 
   void _reset() {
     _formKey.currentState?.reset();
-    for (final c in [_name, _breed, _place, _contact]) {
+    for (final c in [_name, _breed, _age, _disease, _place, _contact]) {
       c.clear();
     }
     setState(() {
@@ -337,10 +339,13 @@ class _LostPetFormState extends State<LostPetForm> {
       name: _name.text.trim(),
       type: _type,
       breed: _breed.text.trim(),
+      age: _age.text.trim().isEmpty ? 'ไม่ระบุ' : _age.text.trim(),
+      disease: _disease.text.trim().isEmpty ? 'ไม่มี' : _disease.text.trim(),
       lostAt: _lostAt,
       lastSeenPlace: _place.text.trim(),
       contact: _contact.text.trim(),
       image: _image,
+      images: _image != null ? [_image!] : const [],
     ));
     showSnack(context, 'ประกาศตามหาสัตว์หายเรียบร้อยแล้ว');
     _reset();
@@ -385,6 +390,17 @@ class _LostPetFormState extends State<LostPetForm> {
             controller: _breed,
             validator: _required,
             decoration: const InputDecoration(hintText: 'เช่น ชิวาวา, ไทย'),
+          ),
+          const FieldLabel('อายุ'),
+          TextFormField(
+            controller: _age,
+            decoration: const InputDecoration(hintText: 'เช่น 2 ปี, 6 เดือน'),
+          ),
+          const FieldLabel('โรคประจำตัว'),
+          TextFormField(
+            controller: _disease,
+            decoration:
+                const InputDecoration(hintText: 'กรอกโรคประจำตัว (ถ้ามี)'),
           ),
           const FieldLabel('วันที่หาย'),
           OutlinedButton.icon(

@@ -7,7 +7,20 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Stray Animal App</string>
+	<string>HUG JORN</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ใช้ตำแหน่งเพื่อแสดงสัตว์จรจัดและมูลนิธิใกล้คุณ</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ใช้กล้องถ่ายรูปสัตว์จรจัด สัตว์เลี้ยง และเอกสาร</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>ใช้เลือกรูปสัตว์และเอกสารจากคลังภาพ</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>comgooglemaps</string>
+		<string>maps</string>
+		<string>tel</string>
+		<string>https</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

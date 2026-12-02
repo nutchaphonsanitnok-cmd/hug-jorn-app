@@ -1,18 +1,41 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_store.dart';
 import '../models/models.dart';
+import '../services/map_launcher.dart';
 import '../theme.dart';
+import '../utils/format.dart';
 import '../widgets/common.dart';
 
-/// หน้าแสดงรายละเอียดสัตว์หายตามม็อกอัพ 100%
-class LostPetDetailScreen extends StatelessWidget {
+/// หน้าแสดงรายละเอียดสัตว์หาย (รองรับหลายรูป, โทรออก, แชร์คัดลอกข้อความ, และนำทาง)
+class LostPetDetailScreen extends StatefulWidget {
   const LostPetDetailScreen({super.key, required this.pet});
   final LostPet pet;
 
+  @override
+  State<LostPetDetailScreen> createState() => _LostPetDetailScreenState();
+}
+
+class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
+  int _photoIndex = 0;
+
+  LostPet get pet => widget.pet;
+
+  String _formatAge(String raw) {
+    final clean = raw.trim();
+    if (clean.isEmpty || clean == 'ไม่ระบุ') return 'ไม่ระบุ';
+    if (clean.contains('ปี') ||
+        clean.contains('เดือน') ||
+        clean.contains('สัปดาห์') ||
+        clean.contains('วัน')) {
+      return clean;
+    }
+    return '$clean ปี';
+  }
+
   Future<void> _callOwner(BuildContext context) async {
-    // ดึงเฉพาะตัวเลขเบอร์โทรศัพท์
     final cleanPhone = pet.contact.replaceAll(RegExp(r'\D'), '');
     final uri = Uri.parse('tel:$cleanPhone');
 
@@ -20,9 +43,8 @@ class LostPetDetailScreen extends StatelessWidget {
       if (await canLaunchUrl(uri)) {
         await launchUrl(uri);
       } else {
-        // กรณีเปิดบนเบราว์เซอร์หรือเครื่องที่ไม่มีแอพโทร
         if (context.mounted) {
-          showSnack(context, 'เปิดแอพโทรศัพท์ไม่สำเร็จ: โทร ${pet.contact}');
+          showSnack(context, 'เปิดแอปโทรศัพท์ไม่สำเร็จ: โทร ${pet.contact}');
         }
       }
     } catch (_) {
@@ -32,14 +54,28 @@ class LostPetDetailScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _shareAnnouncement(BuildContext context) async {
+    final text = '🐾 ประกาศตามหาสัตว์หาย (HUG JORN)\n'
+        'ชื่อ: ${pet.name} (${pet.type.label} / ${pet.breed})\n'
+        'อายุ: ${_formatAge(pet.age)} | โรคประจำตัว: ${pet.disease}\n'
+        'หายเมื่อ: ${thaiDate(pet.lostAt)}\n'
+        'สถานที่พบล่าสุด: ${pet.lastSeenPlace}\n'
+        'ติดต่อเจ้าของ: ${pet.contact}';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) {
+      showSnack(context, 'คัดลอกข้อความประกาศตามหา "${pet.name}" แล้ว พร้อมส่งต่อ!');
+    }
+  }
+
   void _goToReportFound(BuildContext context) {
-    // ปิดหน้านี้แล้วสลับไปที่แท็บ "แจ้งพบสัตว์" (Tab index 2)
     Navigator.pop(context);
     AppStore.instance.setTab(2);
   }
 
   @override
   Widget build(BuildContext context) {
+    final photos = pet.allImages;
+
     return Scaffold(
       backgroundColor: const Color(0xFFFCFAF6),
       extendBody: true,
@@ -53,7 +89,7 @@ class LostPetDetailScreen extends StatelessWidget {
             NavItem(Icons.favorite_border, 'หาบ้าน', AppColors.pink),
             NavItem(Icons.account_circle_outlined, 'โปรไฟล์', Color(0xFF8DC9D9)),
           ],
-          index: 1, // ไฮไลต์แท็บตามหาตามม็อกอัพ
+          index: 1,
           onTap: (i) {
             Navigator.of(context).maybePop();
             AppStore.instance.setTab(i);
@@ -67,7 +103,7 @@ class LostPetDetailScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top Bar: Back button, Title, Share icon
+              // Top Bar
               Row(
                 children: [
                   IconButton(
@@ -77,21 +113,21 @@ class LostPetDetailScreen extends StatelessWidget {
                     onPressed: () => Navigator.pop(context),
                   ),
                   const SizedBox(width: 4),
-                  const Text(
-                    'ตามหาสัตว์หาย',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.brown,
+                  const Expanded(
+                    child: Text(
+                      'ตามหาสัตว์หาย',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.brown,
+                      ),
                     ),
                   ),
-                  const Spacer(),
                   IconButton(
+                    tooltip: 'คัดลอกข้อความเพื่อแชร์ประกาศ',
                     icon: const Icon(Icons.share_outlined,
                         color: AppColors.brown, size: 22),
-                    onPressed: () {
-                      showSnack(context, 'แชร์ประกาศตามหา ${pet.name} แล้ว');
-                    },
+                    onPressed: () => _shareAnnouncement(context),
                   ),
                 ],
               ),
@@ -103,7 +139,7 @@ class LostPetDetailScreen extends StatelessWidget {
                 ),
               ),
 
-              // Main Card: ข้อมูลสัตว์หาย
+              // Main Card
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
@@ -122,35 +158,72 @@ class LostPetDetailScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Photo Box
+                    // Photo Box (รองรับสไลด์หลายรูป)
                     ClipRRect(
                       borderRadius: BorderRadius.circular(16),
-                      child: Container(
+                      child: SizedBox(
                         width: double.infinity,
                         height: 220,
-                        color: const Color(0xFFE9E1D3),
-                        child: pet.image != null
-                            ? Image.memory(pet.image!, fit: BoxFit.cover)
-                            : Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                        child: photos.isNotEmpty
+                            ? Stack(
                                 children: [
-                                  Icon(
-                                    Icons.photo_outlined,
-                                    size: 48,
-                                    color:
-                                        AppColors.muted.withValues(alpha: 0.5),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'รูปภาพสัตว์',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      color: AppColors.muted
-                                          .withValues(alpha: 0.8),
-                                      fontWeight: FontWeight.w500,
+                                  PageView.builder(
+                                    itemCount: photos.length,
+                                    onPageChanged: (i) =>
+                                        setState(() => _photoIndex = i),
+                                    itemBuilder: (_, i) => Image.memory(
+                                      photos[i],
+                                      fit: BoxFit.cover,
+                                      width: double.infinity,
                                     ),
                                   ),
+                                  if (photos.length > 1)
+                                    Positioned(
+                                      right: 10,
+                                      bottom: 10,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black54,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          '${_photoIndex + 1}/${photos.length}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                 ],
+                              )
+                            : Container(
+                                color: const Color(0xFFE9E1D3),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.photo_outlined,
+                                      size: 48,
+                                      color: AppColors.muted
+                                          .withValues(alpha: 0.5),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'รูปภาพสัตว์',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: AppColors.muted
+                                            .withValues(alpha: 0.8),
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                       ),
                     ),
@@ -173,7 +246,7 @@ class LostPetDetailScreen extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF3D0DC), // ชมพูอ่อน
+                            color: const Color(0xFFF3D0DC),
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: const Text(
@@ -181,7 +254,7 @@ class LostPetDetailScreen extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF8E4A66), // ม่วงแดง
+                              color: Color(0xFF8E4A66),
                             ),
                           ),
                         ),
@@ -191,6 +264,12 @@ class LostPetDetailScreen extends StatelessWidget {
 
                     // Details
                     _infoRow(
+                      icon: Icons.category_outlined,
+                      label: 'ประเภท',
+                      value: pet.type.label,
+                    ),
+                    const SizedBox(height: 12),
+                    _infoRow(
                       icon: Icons.pets_outlined,
                       label: 'พันธุ์',
                       value: pet.breed,
@@ -199,7 +278,7 @@ class LostPetDetailScreen extends StatelessWidget {
                     _infoRow(
                       icon: Icons.calendar_today_outlined,
                       label: 'อายุ',
-                      value: '${pet.age} ปี',
+                      value: _formatAge(pet.age),
                     ),
                     const SizedBox(height: 12),
                     _infoRow(
@@ -207,12 +286,18 @@ class LostPetDetailScreen extends StatelessWidget {
                       label: 'โรคประจำตัว',
                       value: pet.disease,
                     ),
+                    const SizedBox(height: 12),
+                    _infoRow(
+                      icon: Icons.event_outlined,
+                      label: 'วันที่หาย',
+                      value: thaiDate(pet.lostAt),
+                    ),
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 14),
                       child: Divider(color: Color(0xFFF0EBE1), height: 1),
                     ),
 
-                    // Location
+                    // Location + ปุ่มนำทาง
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -238,6 +323,15 @@ class LostPetDetailScreen extends StatelessWidget {
                               ),
                             ],
                           ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => MapLauncher.showNavigationSheet(
+                            context,
+                            title: pet.lastSeenPlace,
+                            query: pet.lastSeenPlace,
+                          ),
+                          icon: const Icon(Icons.directions_outlined, size: 18),
+                          label: const Text('นำทาง'),
                         ),
                       ],
                     ),
@@ -278,11 +372,11 @@ class LostPetDetailScreen extends StatelessWidget {
 
               const SizedBox(height: 20),
 
-              // Button 1: ติดต่อเจ้าของ (เปิดแอพโทรศัพท์)
+              // Button 1: ติดต่อเจ้าของ
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
-                  backgroundColor: const Color(0xFFDF97AC), // ชมพูนมตามม็อกอัพ
+                  backgroundColor: const Color(0xFFDF97AC),
                   foregroundColor: AppColors.brown,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -298,11 +392,11 @@ class LostPetDetailScreen extends StatelessWidget {
 
               const SizedBox(height: 12),
 
-              // Button 2: แจ้งพบสัตว์ (สลับไปที่แท็บแจ้งพบสัตว์)
+              // Button 2: แจ้งพบสัตว์
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
-                  backgroundColor: const Color(0xFFBED37F), // เขียวมะกอกตามม็อกอัพ
+                  backgroundColor: const Color(0xFFBED37F),
                   foregroundColor: AppColors.brown,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -337,13 +431,16 @@ class LostPetDetailScreen extends StatelessWidget {
           label,
           style: const TextStyle(fontSize: 13, color: Color(0xFF8A7B6C)),
         ),
-        const Spacer(),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: AppColors.brown,
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: AppColors.brown,
+            ),
           ),
         ),
       ],

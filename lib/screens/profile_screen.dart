@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../data/app_store.dart';
 import '../models/models.dart';
+import '../services/map_launcher.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'adoption_form_screen.dart';
@@ -90,6 +93,11 @@ class ProfileScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: AppCard(
+                    onTap: () => MapLauncher.showNavigationSheet(
+                      context,
+                      title: f.name,
+                      location: f.location,
+                    ),
                     child: Row(
                       children: [
                         const Icon(Icons.home_work_outlined,
@@ -108,10 +116,29 @@ class ProfileScreen extends StatelessWidget {
                             ],
                           ),
                         ),
-                        Text(distanceText(f.location),
-                            style: const TextStyle(
-                                color: AppColors.berry,
-                                fontWeight: FontWeight.w600)),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(distanceText(f.location),
+                                style: const TextStyle(
+                                    color: AppColors.berry,
+                                    fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 2),
+                            const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.directions_outlined,
+                                    size: 14, color: AppColors.brown),
+                                SizedBox(width: 2),
+                                Text('นำทาง',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.brown)),
+                              ],
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -247,101 +274,137 @@ class ProfileScreen extends StatelessWidget {
   }
 
   void _openRegisterPetDialog(BuildContext context, AppStore store) {
-    final nameCtrl = TextEditingController();
-    final breedCtrl = TextEditingController();
-    final chipCtrl = TextEditingController();
-    final featureCtrl = TextEditingController();
-    var selectedType = AnimalType.dog;
-
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.cream,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-                20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (_) => _RegisterPetSheet(
+        store: store,
+        parentContext: context,
+      ),
+    );
+  }
+}
+
+class _RegisterPetSheet extends StatefulWidget {
+  const _RegisterPetSheet({
+    required this.store,
+    required this.parentContext,
+  });
+
+  final AppStore store;
+  final BuildContext parentContext;
+
+  @override
+  State<_RegisterPetSheet> createState() => _RegisterPetSheetState();
+}
+
+class _RegisterPetSheetState extends State<_RegisterPetSheet> {
+  final _nameCtrl = TextEditingController();
+  final _breedCtrl = TextEditingController();
+  final _chipCtrl = TextEditingController();
+  final _featureCtrl = TextEditingController();
+  AnimalType _selectedType = AnimalType.dog;
+  Uint8List? _imageBytes;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _breedCtrl.dispose();
+    _chipCtrl.dispose();
+    _featureCtrl.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_nameCtrl.text.trim().isEmpty || _breedCtrl.text.trim().isEmpty) {
+      showSnack(widget.parentContext, 'กรุณากรอกชื่อและสายพันธุ์');
+      return;
+    }
+    final count = widget.store.userPets.length + 1;
+    final code =
+        'HJ-${DateTime.now().year + 543}-${count.toString().padLeft(3, '0')}';
+    widget.store.addUserPet(UserPet(
+      id: widget.store.newId('up'),
+      petCode: code,
+      name: _nameCtrl.text.trim(),
+      type: _selectedType,
+      breed: _breedCtrl.text.trim(),
+      microchipNo:
+          _chipCtrl.text.trim().isEmpty ? 'ไม่มี' : _chipCtrl.text.trim(),
+      physicalFeatures: _featureCtrl.text.trim(),
+      image: _imageBytes,
+    ));
+    Navigator.pop(context);
+    showSnack(widget.parentContext, 'ลงทะเบียนสัตว์เลี้ยงสำเร็จ (รหัส: $code)');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+            20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('ลงทะเบียนสัตว์เลี้ยง (ระบุอัตลักษณ์)',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              const FieldLabel('รูปภาพสัตว์เลี้ยง'),
+              ImagePickBox(
+                bytes: _imageBytes,
+                height: 120,
+                label: 'ถ่ายรูป / อัปโหลดรูปสัตว์เลี้ยง',
+                onPicked: (b) => setState(() => _imageBytes = b),
+              ),
+              const FieldLabel('ประเภท'),
+              Wrap(
+                spacing: 8,
                 children: [
-                  const Text('ลงทะเบียนสัตว์เลี้ยง (ระบุอัตลักษณ์)',
-                      style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 12),
-                  const FieldLabel('ประเภท'),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final t in AnimalType.values)
-                        ChoiceChip(
-                          label: Text(t.label),
-                          selected: selectedType == t,
-                          onSelected: (_) =>
-                              setModalState(() => selectedType = t),
-                        ),
-                    ],
-                  ),
-                  const FieldLabel('ชื่อสัตว์เลี้ยง *'),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration:
-                        const InputDecoration(hintText: 'เช่น มอมแมม, ลัคกี้'),
-                  ),
-                  const FieldLabel('สายพันธุ์ *'),
-                  TextField(
-                    controller: breedCtrl,
-                    decoration:
-                        const InputDecoration(hintText: 'เช่น โกลเด้น, ไทย'),
-                  ),
-                  const FieldLabel('เลขไมโครชิป (ถ้ามี)'),
-                  TextField(
-                    controller: chipCtrl,
-                    decoration:
-                        const InputDecoration(hintText: 'เช่น 900115xxxxxxxxx'),
-                  ),
-                  const FieldLabel('คุณลักษณะทางกายภาพ / อัตลักษณ์เด่น'),
-                  TextField(
-                    controller: featureCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                        hintText: 'เช่น สีขน ปาน แผลเป็น หางม้วน'),
-                  ),
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: () {
-                      if (nameCtrl.text.trim().isEmpty ||
-                          breedCtrl.text.trim().isEmpty) {
-                        showSnack(context, 'กรุณากรอกชื่อและสายพันธุ์');
-                        return;
-                      }
-                      final count = store.userPets.length + 1;
-                      final code =
-                          'HJ-${DateTime.now().year + 543}-${count.toString().padLeft(3, '0')}';
-                      store.addUserPet(UserPet(
-                        id: store.newId('up'),
-                        petCode: code,
-                        name: nameCtrl.text.trim(),
-                        type: selectedType,
-                        breed: breedCtrl.text.trim(),
-                        microchipNo: chipCtrl.text.trim().isEmpty
-                            ? 'ไม่มี'
-                            : chipCtrl.text.trim(),
-                        physicalFeatures: featureCtrl.text.trim(),
-                      ));
-                      Navigator.pop(ctx);
-                      showSnack(
-                          context, 'ลงทะเบียนสัตว์เลี้ยงสำเร็จ (รหัส: $code)');
-                    },
-                    child: const Text('บันทึกการลงทะเบียน'),
-                  ),
+                  for (final t in AnimalType.values)
+                    ChoiceChip(
+                      label: Text(t.label),
+                      selected: _selectedType == t,
+                      onSelected: (_) => setState(() => _selectedType = t),
+                    ),
                 ],
               ),
-            ),
+              const FieldLabel('ชื่อสัตว์เลี้ยง *'),
+              TextField(
+                controller: _nameCtrl,
+                decoration:
+                    const InputDecoration(hintText: 'เช่น มอมแมม, ลัคกี้'),
+              ),
+              const FieldLabel('สายพันธุ์ *'),
+              TextField(
+                controller: _breedCtrl,
+                decoration:
+                    const InputDecoration(hintText: 'เช่น โกลเด้น, ไทย'),
+              ),
+              const FieldLabel('เลขไมโครชิป (ถ้ามี)'),
+              TextField(
+                controller: _chipCtrl,
+                decoration:
+                    const InputDecoration(hintText: 'เช่น 900115xxxxxxxxx'),
+              ),
+              const FieldLabel('คุณลักษณะทางกายภาพ / อัตลักษณ์เด่น'),
+              TextField(
+                controller: _featureCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                    hintText: 'เช่น สีขน ปาน แผลเป็น หางม้วน'),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: _save,
+                child: const Text('บันทึกการลงทะเบียน'),
+              ),
+            ],
           ),
         ),
       ),

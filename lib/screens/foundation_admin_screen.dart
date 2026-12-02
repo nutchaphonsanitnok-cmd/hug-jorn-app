@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../data/app_store.dart';
 import '../models/models.dart';
+import '../services/map_launcher.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
@@ -61,6 +62,16 @@ class FoundationAdminScreen extends StatelessWidget {
                                   : AppColors.yellow,
                             ),
                           ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'นำทางไปมูลนิธิ',
+                        icon: const Icon(Icons.directions_outlined,
+                            color: AppColors.brown),
+                        onPressed: () => MapLauncher.showNavigationSheet(
+                          context,
+                          title: f.name,
+                          location: f.location,
                         ),
                       ),
                       Switch(

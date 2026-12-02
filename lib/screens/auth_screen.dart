@@ -79,6 +79,11 @@ class _AuthScreenState extends State<AuthScreen> {
       return;
     }
 
+    if (_selectedRole == UserRole.foundation && foundation.isEmpty) {
+      showSnack(context, 'กรุณากรอกชื่อมูลนิธิ / องค์กรที่สังกัด');
+      return;
+    }
+
     if (!RegExp(r'^[\w.+-]+@[\w-]+(\.[\w-]+)+$').hasMatch(email)) {
       showSnack(context, 'รูปแบบอีเมลไม่ถูกต้อง');
       return;
@@ -386,7 +391,7 @@ class _AuthScreenState extends State<AuthScreen> {
         Wrap(
           spacing: 8,
           children: [
-            for (final r in UserRole.values)
+            for (final r in const [UserRole.member, UserRole.foundation])
               ChoiceChip(
                 label: Text(r.label),
                 selected: _selectedRole == r,

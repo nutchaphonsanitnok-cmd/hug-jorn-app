@@ -36,8 +36,9 @@ class _LostPetScreenState extends State<LostPetScreen> {
 
   Future<ImageSignature?> _signatureOf(LostPet p) async {
     if (_signatureCache.containsKey(p.id)) return _signatureCache[p.id];
-    final sig = p.image != null
-        ? await compute(SimilarityService.fromBytes, p.image!)
+    final img = p.primaryImage;
+    final sig = img != null
+        ? await compute(SimilarityService.fromBytes, img)
         : SimilarityService.fromColor(p.seedColor);
     return _signatureCache[p.id] = sig;
   }
@@ -196,7 +197,7 @@ class _LostPetTile extends StatelessWidget {
       onTap: () => _showDetail(context, p),
       child: Row(
         children: [
-          PhotoBox(bytes: p.image, width: 52, height: 52),
+          PhotoBox(bytes: p.primaryImage, width: 52, height: 52),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

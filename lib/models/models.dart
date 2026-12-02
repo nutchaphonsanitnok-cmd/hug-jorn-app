@@ -45,6 +45,7 @@ class StrayReport {
     required this.reportedAt,
     this.symptoms = '',
     this.image,
+    this.isSample = false,
   });
 
   final String id;
@@ -55,6 +56,7 @@ class StrayReport {
   final LatLng location;
   final DateTime reportedAt;
   final Uint8List? image;
+  final bool isSample; // แยกข้อมูลตัวอย่างกับข้อมูลที่ผู้ใช้แจ้งจริง
 
   String get title => 'พบ${type.label}$description';
 }
@@ -72,6 +74,7 @@ class LostPet {
     this.age = '2',
     this.disease = 'ไม่มี',
     this.image,
+    this.images = const [],
     this.seedColor = 0x8B5A2B,
   });
 
@@ -85,9 +88,21 @@ class LostPet {
   final String age;
   final String disease;
   final Uint8List? image;
+  final List<Uint8List> images;
 
   /// สีหลักของตัวอย่างข้อมูล (ใช้แทนรูปจริงในข้อมูลจำลอง)
   final int seedColor;
+
+  /// รูปภาพหลักสำหรับแสดงการ์ดหรือเปรียบเทียบภาพ
+  Uint8List? get primaryImage =>
+      image ?? (images.isNotEmpty ? images.first : null);
+
+  /// รายการรูปทั้งหมด (รองรับสูงสุด 5 รูป)
+  List<Uint8List> get allImages {
+    if (images.isNotEmpty) return images;
+    if (image != null) return [image!];
+    return const [];
+  }
 }
 
 /// UC3: ประกาศหาบ้านโดยมูลนิธิ

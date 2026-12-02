@@ -6,11 +6,12 @@ import 'package:image_picker/image_picker.dart';
 import '../data/app_store.dart';
 import '../models/models.dart';
 import '../theme.dart';
+import '../utils/format.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
 import 'lost_pet_detail_screen.dart';
 
-/// หน้า "เพิ่มข้อมูลสัตว์หาย" (ตรงตามม็อกอัพ 100%)
+/// หน้า "เพิ่มข้อมูลสัตว์หาย" (รองรับเลือกประเภทสัตว์ + อัปโหลดได้สูงสุด 5 รูป)
 class AddLostPetScreen extends StatefulWidget {
   const AddLostPetScreen({super.key});
 
@@ -19,6 +20,8 @@ class AddLostPetScreen extends StatefulWidget {
 }
 
 class _AddLostPetScreenState extends State<AddLostPetScreen> {
+  static const int _maxImages = 5;
+
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _breedCtrl = TextEditingController();
@@ -27,7 +30,9 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
   final _placeCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
 
-  Uint8List? _imageBytes;
+  AnimalType _type = AnimalType.dog;
+  DateTime _lostAt = DateTime.now();
+  final List<Uint8List> _images = [];
   bool _saving = false;
 
   @override
@@ -42,6 +47,11 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
   }
 
   Future<void> _pickImage() async {
+    if (_images.length >= _maxImages) {
+      showSnack(context, 'อัปโหลดได้สูงสุด $_maxImages รูป');
+      return;
+    }
+
     final picker = ImagePicker();
     try {
       final source = await showModalBottomSheet<ImageSource>(
@@ -72,7 +82,8 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
       );
       if (picked != null) {
         final bytes = await picked.readAsBytes();
-        setState(() => _imageBytes = bytes);
+        if (!mounted) return;
+        setState(() => _images.add(bytes));
       }
     } catch (_) {
       if (mounted) {
@@ -81,9 +92,19 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
     }
   }
 
+  Future<void> _pickLostDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _lostAt,
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      lastDate: DateTime.now(),
+    );
+    if (d != null) setState(() => _lostAt = d);
+  }
+
   void _saveData() {
     if (!_formKey.currentState!.validate()) {
-      showSnack(context, 'กรุณากรอกข้อมูลที่มีเครื่องหมาย * ให้ครบถ้วน');
+      showSnack(context, 'กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วนและถูกต้อง');
       return;
     }
 
@@ -93,14 +114,16 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
     final newPet = LostPet(
       id: store.newId('lp'),
       name: _nameCtrl.text.trim(),
-      type: AnimalType.dog,
+      type: _type,
       breed: _breedCtrl.text.trim(),
-      lostAt: DateTime.now(),
+      lostAt: _lostAt,
       lastSeenPlace: _placeCtrl.text.trim(),
       contact: _phoneCtrl.text.trim(),
-      age: _ageCtrl.text.trim().isEmpty ? '2' : _ageCtrl.text.trim(),
-      disease: _diseaseCtrl.text.trim().isEmpty ? 'ไม่มี' : _diseaseCtrl.text.trim(),
-      image: _imageBytes,
+      age: _ageCtrl.text.trim().isEmpty ? 'ไม่ระบุ' : _ageCtrl.text.trim(),
+      disease:
+          _diseaseCtrl.text.trim().isEmpty ? 'ไม่มี' : _diseaseCtrl.text.trim(),
+      image: _images.isNotEmpty ? _images.first : null,
+      images: List<Uint8List>.unmodifiable(_images),
       seedColor: 0x8B5A2B,
     );
 
@@ -108,7 +131,6 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
 
     showSnack(context, 'สร้างประกาศตามหาสัตว์หายเรียบร้อยแล้ว');
 
-    // นำทางไปยังหน้ารายละเอียดสัตว์หายทันที
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => LostPetDetailScreen(pet: newPet),
@@ -133,7 +155,7 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
         minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: PillNavBar(
           items: _navItems,
-          index: 4, // ไฮไลต์แท็บโปรไฟล์ตามม็อกอัพเป๊ะ
+          index: 1,
           onTap: (i) {
             Navigator.of(context).maybePop();
             AppStore.instance.setTab(i);
@@ -146,7 +168,7 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
           padding: const EdgeInsets.fromLTRB(20, 16, 20, kNavBarSpace + 20),
           child: Column(
             children: [
-              // Header Row: ปุ่มย้อนกลับทรงกลมสีขาว และ Logo HUG JORN กลางจอ
+              // Header Row
               Stack(
                 alignment: Alignment.center,
                 children: [
@@ -165,7 +187,8 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                         ],
                       ),
                       child: IconButton(
-                        icon: const Icon(Icons.arrow_back, color: Color(0xFF5D4037)),
+                        icon: const Icon(Icons.arrow_back,
+                            color: Color(0xFF5D4037)),
                         onPressed: () => Navigator.of(context).maybePop(),
                       ),
                     ),
@@ -179,7 +202,6 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Title and Subtitle
               const Text(
                 'เพิ่มข้อมูลสัตว์หาย',
                 style: TextStyle(
@@ -219,62 +241,125 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Section: รูปภาพสัตว์
-                      const Text(
-                        'รูปภาพสัตว์',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF4A3428),
-                        ),
+                      // Section: รูปภาพสัตว์ (สูงสุด 5 รูป)
+                      Row(
+                        children: [
+                          const Text(
+                            'รูปภาพสัตว์',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF4A3428),
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            '${_images.length}/$_maxImages รูป',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF8D7B68),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 10),
 
-                      // กรอบอัปโหลดรูปภาพเส้นประ
                       GestureDetector(
-                        onTap: _pickImage,
+                        onTap: _images.isEmpty ? _pickImage : null,
                         child: Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 18, horizontal: 14),
                           decoration: BoxDecoration(
                             color: const Color(0xFFFBF9F6),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
                               color: const Color(0xFFD6CBC0),
-                              style: BorderStyle.solid,
                               width: 1.2,
                             ),
                           ),
-                          child: _imageBytes != null
+                          child: _images.isNotEmpty
                               ? Column(
                                   children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(12),
-                                      child: Image.memory(
-                                        _imageBytes!,
-                                        height: 160,
-                                        width: double.infinity,
-                                        fit: BoxFit.cover,
+                                    SizedBox(
+                                      height: 120,
+                                      child: ListView.separated(
+                                        scrollDirection: Axis.horizontal,
+                                        itemCount: _images.length,
+                                        separatorBuilder: (_, __) =>
+                                            const SizedBox(width: 10),
+                                        itemBuilder: (ctx, idx) => Stack(
+                                          children: [
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              child: Image.memory(
+                                                _images[idx],
+                                                width: 120,
+                                                height: 120,
+                                                fit: BoxFit.cover,
+                                              ),
+                                            ),
+                                            Positioned(
+                                              top: 4,
+                                              right: 4,
+                                              child: GestureDetector(
+                                                onTap: () => setState(() =>
+                                                    _images.removeAt(idx)),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.all(4),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                    color: Colors.black54,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                  child: const Icon(
+                                                    Icons.close,
+                                                    size: 14,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(height: 10),
-                                    TextButton.icon(
-                                      onPressed: _pickImage,
-                                      icon: const Icon(Icons.refresh, size: 18),
-                                      label: const Text('เปลี่ยนรูปภาพ'),
-                                    ),
+                                    if (_images.length < _maxImages) ...[
+                                      const SizedBox(height: 12),
+                                      ElevatedButton.icon(
+                                        onPressed: _pickImage,
+                                        icon: const Icon(
+                                            Icons.add_photo_alternate_outlined,
+                                            size: 18),
+                                        label: const Text('เพิ่มรูปภาพ'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xFFD3E099),
+                                          foregroundColor:
+                                              const Color(0xFF3B4E1B),
+                                          elevation: 0,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(20),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 )
                               : Column(
                                   children: [
-                                    // Icon Placeholder with Pink + Badge
                                     Stack(
                                       clipBehavior: Clip.none,
                                       children: [
                                         Icon(
                                           Icons.photo_outlined,
                                           size: 52,
-                                          color: const Color(0xFF9E8E7F).withValues(alpha: 0.7),
+                                          color: const Color(0xFF9E8E7F)
+                                              .withValues(alpha: 0.7),
                                         ),
                                         Positioned(
                                           right: -4,
@@ -282,7 +367,7 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                                           child: Container(
                                             padding: const EdgeInsets.all(2),
                                             decoration: const BoxDecoration(
-                                              color: Color(0xFFE28B9F), // ชมพูสดใส
+                                              color: Color(0xFFE28B9F),
                                               shape: BoxShape.circle,
                                             ),
                                             child: const Icon(
@@ -304,22 +389,27 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                                       ),
                                     ),
                                     const SizedBox(height: 10),
-                                    // ปุ่มเลือกรูปภาพสีเขียวมะกอกอ่อน
                                     ElevatedButton.icon(
                                       onPressed: _pickImage,
-                                      icon: const Icon(Icons.image_outlined, size: 18),
+                                      icon: const Icon(Icons.image_outlined,
+                                          size: 18),
                                       label: const Text(
                                         'เลือกรูปภาพ',
-                                        style: TextStyle(fontWeight: FontWeight.w600),
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.w600),
                                       ),
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: const Color(0xFFD3E099), // Olive light green
-                                        foregroundColor: const Color(0xFF3B4E1B),
+                                        backgroundColor:
+                                            const Color(0xFFD3E099),
+                                        foregroundColor:
+                                            const Color(0xFF3B4E1B),
                                         elevation: 0,
                                         shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(20),
+                                          borderRadius:
+                                              BorderRadius.circular(20),
                                         ),
-                                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 22, vertical: 10),
                                       ),
                                     ),
                                     const SizedBox(height: 10),
@@ -337,23 +427,43 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                       ),
                       const SizedBox(height: 20),
 
+                      // Field: ประเภทสัตว์
+                      _buildFieldLabel('ประเภทสัตว์ *'),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final t in AnimalType.values)
+                            ChoiceChip(
+                              label: Text(t.label),
+                              selected: _type == t,
+                              selectedColor: const Color(0xFFD3E099),
+                              onSelected: (_) => setState(() => _type = t),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+
                       // Field: ชื่อสัตว์
-                      _buildFieldLabel('ชื่อสัตว์'),
+                      _buildFieldLabel('ชื่อสัตว์ *'),
                       _buildTextField(
                         controller: _nameCtrl,
                         hintText: 'กรอกชื่อสัตว์',
                         icon: Icons.pets_outlined,
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'กรุณากรอกชื่อสัตว์' : null,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'กรุณากรอกชื่อสัตว์'
+                            : null,
                       ),
                       const SizedBox(height: 16),
 
                       // Field: พันธุ์
-                      _buildFieldLabel('พันธุ์'),
+                      _buildFieldLabel('พันธุ์ *'),
                       _buildTextField(
                         controller: _breedCtrl,
-                        hintText: 'กรอกพันธุ์',
+                        hintText: 'เช่น ไทยหลังอาน, เปอร์เซีย, พันธุ์ผสม',
                         icon: Icons.sell_outlined,
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'กรุณากรอกพันธุ์' : null,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'กรุณากรอกพันธุ์'
+                            : null,
                       ),
                       const SizedBox(height: 16),
 
@@ -361,9 +471,8 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                       _buildFieldLabel('อายุ'),
                       _buildTextField(
                         controller: _ageCtrl,
-                        hintText: 'กรอกอายุ',
+                        hintText: 'เช่น 2 ปี, 6 เดือน',
                         icon: Icons.calendar_today_outlined,
-                        keyboardType: TextInputType.text,
                       ),
                       const SizedBox(height: 16),
 
@@ -376,52 +485,88 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                       ),
                       const SizedBox(height: 16),
 
+                      // Field: วันที่หาย
+                      _buildFieldLabel('วันที่หาย'),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            alignment: Alignment.centerLeft,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 14),
+                            foregroundColor: const Color(0xFF4A3428),
+                            side: const BorderSide(color: Color(0xFFE5DDD0)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          onPressed: _pickLostDate,
+                          icon: const Icon(Icons.event_outlined,
+                              size: 20, color: Color(0xFF8D7B68)),
+                          label: Text(thaiDate(_lostAt)),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
                       // Field: สถานที่พบล่าสุด
-                      _buildFieldLabel('สถานที่พบล่าสุด'),
+                      _buildFieldLabel('สถานที่พบล่าสุด *'),
                       _buildTextField(
                         controller: _placeCtrl,
                         hintText: 'กรอกสถานที่พบล่าสุด',
                         icon: Icons.location_on_outlined,
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'กรุณากรอกสถานที่พบล่าสุด' : null,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'กรุณากรอกสถานที่พบล่าสุด'
+                            : null,
                       ),
                       const SizedBox(height: 16),
 
                       // Field: เบอร์โทร
-                      _buildFieldLabel('เบอร์โทร'),
+                      _buildFieldLabel('เบอร์โทร *'),
                       _buildTextField(
                         controller: _phoneCtrl,
-                        hintText: 'กรอกเบอร์โทรศัพท์',
+                        hintText: '08x-xxx-xxxx',
                         icon: Icons.phone_outlined,
                         keyboardType: TextInputType.phone,
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'กรุณากรอกเบอร์โทรศัพท์' : null,
+                        validator: (v) {
+                          final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                          if (digits.isEmpty) return 'กรุณากรอกเบอร์โทรศัพท์';
+                          if (digits.length < 9) {
+                            return 'กรุณากรอกเบอร์โทรศัพท์อย่างน้อย 9 หลัก';
+                          }
+                          return null;
+                        },
                       ),
                       const SizedBox(height: 6),
                       const Row(
                         children: [
-                          Icon(Icons.info_outline, size: 14, color: Color(0xFFA5978B)),
+                          Icon(Icons.info_outline,
+                              size: 14, color: Color(0xFFA5978B)),
                           SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               'ใช้สำหรับการติดต่อกลับเกี่ยวกับการพบสัตว์เท่านั้น',
-                              style: TextStyle(fontSize: 11, color: Color(0xFFA5978B)),
+                              style: TextStyle(
+                                  fontSize: 11, color: Color(0xFFA5978B)),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 24),
 
-                      // Action Buttons: ยกเลิก / บันทึกข้อมูล
+                      // Action Buttons
                       Row(
                         children: [
-                          // ปุ่มยกเลิก
                           Expanded(
                             child: OutlinedButton(
-                              onPressed: () => Navigator.of(context).maybePop(),
+                              onPressed: () =>
+                                  Navigator.of(context).maybePop(),
                               style: OutlinedButton.styleFrom(
                                 backgroundColor: const Color(0xFFFBF9F6),
                                 foregroundColor: const Color(0xFF5D4037),
-                                side: const BorderSide(color: Color(0xFFE5DDD0)),
-                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                side:
+                                    const BorderSide(color: Color(0xFFE5DDD0)),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(24),
                                 ),
@@ -436,16 +581,15 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                             ),
                           ),
                           const SizedBox(width: 14),
-
-                          // ปุ่มบันทึกข้อมูล (ชมพูตุ่นตามม็อกอัพ)
                           Expanded(
                             child: ElevatedButton(
                               onPressed: _saving ? null : _saveData,
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFFDCA1B3), // Mauve pink
+                                backgroundColor: const Color(0xFFDCA1B3),
                                 foregroundColor: Colors.white,
                                 elevation: 0,
-                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(24),
                                 ),
@@ -513,7 +657,8 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
         prefixIcon: Icon(icon, color: const Color(0xFF8D7B68), size: 20),
         filled: true,
         fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: Color(0xFFE5DDD0)),

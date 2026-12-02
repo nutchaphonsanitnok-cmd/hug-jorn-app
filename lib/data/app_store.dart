@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -30,6 +32,7 @@ class AppStore extends ChangeNotifier {
   final List<AdoptionPet> adoptions = [];
   final List<Foundation> foundations = [];
   final List<UserPet> userPets = [];
+  final Set<String> requestedAdoptionIds = {};
 
   int currentTab = 0;
 
@@ -106,41 +109,66 @@ class AppStore extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------- ผู้ใช้
+  bool _hasReseededForGps = false;
+
   void setUserLocation(LatLng loc) {
     userLocation = loc;
     hasRealLocation = true;
-    _reseedNear(loc);
+    // ย้ายเฉพาะข้อมูลตัวอย่างมาใกล้ตำแหน่งจริงแค่ครั้งแรก ไม่ลบเคสที่ผู้ใช้แจ้งเอง
+    if (!_hasReseededForGps) {
+      _hasReseededForGps = true;
+      _reseedSamplesNear(loc);
+    }
     notifyListeners();
   }
 
-  void _reseedNear(LatLng center) {
+  List<StrayReport> _buildSampleStrays(LatLng center) {
     final now = DateTime.now();
-    strays.clear();
-    strays.addAll([
+    LatLng at(double dLat, double dLng) =>
+        LatLng(center.latitude + dLat, center.longitude + dLng);
+
+    return [
+      // กลุ่มที่ 1 (ความหนาแน่นสูง - สีส้ม): 3 ตัวอยู่ใกล้กันทางทิศตะวันออกเฉียงเหนือ
       StrayReport(
         id: _newId('s'),
         type: AnimalType.dog,
         description: 'สีน้ำตาล',
         status: StrayStatus.normal,
-        location: LatLng(center.latitude + 0.0022, center.longitude + 0.0021), // ~350 เมตร
+        location: at(0.0022, 0.0020),
         reportedAt: now.subtract(const Duration(minutes: 15)),
+        isSample: true,
       ),
+      StrayReport(
+        id: _newId('s'),
+        type: AnimalType.dog,
+        description: 'สีขาวดำ 2 ตัวอยู่ด้วยกัน',
+        symptoms: 'ผอม ไม่มีปลอกคอ ต้องการอาหาร',
+        status: StrayStatus.sick,
+        location: at(0.0028, 0.0026),
+        reportedAt: now.subtract(const Duration(minutes: 45)),
+        isSample: true,
+      ),
+      StrayReport(
+        id: _newId('s'),
+        type: AnimalType.cat,
+        description: 'สีเทา ขาหลังมีแผล',
+        symptoms: 'มีแผลถลอกที่ขาหลังซ้าย',
+        status: StrayStatus.injured,
+        location: at(0.0019, 0.0029),
+        reportedAt: now.subtract(const Duration(hours: 1)),
+        isSample: true,
+      ),
+
+      // กลุ่มที่ 2 (ความหนาแน่นปานกลาง - สีเหลือง): 2 ตัวทางทิศตะวันออกเฉียงใต้
       StrayReport(
         id: _newId('s'),
         type: AnimalType.cat,
         description: 'สีส้มลายเสือ',
         symptoms: 'ขาหลังเจ็บ เดินกะเผลก',
         status: StrayStatus.injured,
-        location: LatLng(center.latitude - 0.0035, center.longitude + 0.0028),
+        location: at(-0.0032, 0.0025),
         reportedAt: now.subtract(const Duration(hours: 2)),
-      ),
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.dog,
-        description: 'สีดำ ปลอกคอแดง',
-        status: StrayStatus.normal,
-        location: LatLng(center.latitude + 0.0048, center.longitude - 0.0032),
-        reportedAt: now.subtract(const Duration(hours: 5)),
+        isSample: true,
       ),
       StrayReport(
         id: _newId('s'),
@@ -148,42 +176,117 @@ class AppStore extends ChangeNotifier {
         description: 'สีขาว',
         symptoms: 'ผอมมาก มีแผลที่หลัง',
         status: StrayStatus.sick,
-        location: LatLng(center.latitude - 0.0021, center.longitude - 0.0049),
-        reportedAt: now.subtract(const Duration(days: 1)),
+        location: at(-0.0038, 0.0031),
+        reportedAt: now.subtract(const Duration(hours: 4)),
+        isSample: true,
       ),
-    ]);
-  }
 
-  /// วงพื้นที่ความหนาแน่นตามที่ผู้ใช้ร้องขอ:
-  /// - เยอะมาก: สีส้ม (รัศมี 550 ม.)
-  /// - ปานกลาง: สีเหลือง (รัศมี 420 ม.)
-  /// - น้อย: สีเขียว (รัศมี 300 ม.)
-  List<DensityZone> get densityZones {
-    final c = userLocation;
-    return [
-      DensityZone(
-        name: 'พื้นที่แออัดสูง (พบสัตว์จำนวนมาก)',
-        center: LatLng(c.latitude + 0.0028, c.longitude + 0.0025),
-        radiusMeters: 550,
-        densityLevel: 'high',
-        animalCount: 14,
-      ),
-      DensityZone(
-        name: 'พื้นที่ความหนาแน่นปานกลาง',
-        center: LatLng(c.latitude - 0.0035, c.longitude + 0.0030),
-        radiusMeters: 420,
-        densityLevel: 'medium',
-        animalCount: 6,
-      ),
-      DensityZone(
-        name: 'พื้นที่ความหนาแน่นน้อย',
-        center: LatLng(c.latitude + 0.0050, c.longitude - 0.0038),
-        radiusMeters: 300,
-        densityLevel: 'low',
-        animalCount: 2,
+      // กลุ่มที่ 3 (ความหนาแน่นน้อย - สีเขียว): 1 ตัวทางทิศตะวันตกเฉียงเหนือ
+      StrayReport(
+        id: _newId('s'),
+        type: AnimalType.dog,
+        description: 'สีดำ ปลอกคอแดง',
+        status: StrayStatus.normal,
+        location: at(0.0036, -0.0034),
+        reportedAt: now.subtract(const Duration(hours: 5)),
+        isSample: true,
       ),
     ];
   }
+
+  void _reseedSamplesNear(LatLng center) {
+    // คงข้อมูลที่ผู้ใช้แจ้งเองไว้ทั้งหมด แทนที่เฉพาะข้อมูลตัวอย่าง
+    final userReported = strays.where((s) => !s.isSample).toList();
+    strays
+      ..clear()
+      ..addAll(userReported)
+      ..addAll(_buildSampleStrays(center));
+  }
+
+  /// คำนวณวงพื้นที่ความหนาแน่นแบบไดนามิกจากตำแหน่งหมุดสัตว์จรจัดจริงทั้งหมด
+  /// เพื่อให้ทุกหมุดอยู่ภายในวงอย่างสมเหตุสมผล (ไม่มีหมุดที่หลุดวง)
+  /// - high (ส้ม): พบ >= 3 ตัวในกลุ่มเดียวกัน หรือมีเคสฉุกเฉิน
+  /// - medium (เหลือง): พบ 2 ตัว หรือมีเคสบาดเจ็บ/ป่วย
+  /// - low (เขียว): พบ 1 ตัว สถานะปกติ
+  List<DensityZone> computeDensityZones(List<StrayReport> items) {
+    if (items.isEmpty) return const [];
+
+    const clusterDistanceMeters = 450.0;
+    final visited = List<bool>.filled(items.length, false);
+    final zones = <DensityZone>[];
+
+    for (var i = 0; i < items.length; i++) {
+      if (visited[i]) continue;
+      visited[i] = true;
+
+      // รวมหมุดที่อยู่ในรัศมีใกล้กันเป็นกลุ่มเดียวกัน (BFS)
+      final cluster = <StrayReport>[items[i]];
+      final queue = <int>[i];
+      while (queue.isNotEmpty) {
+        final cur = queue.removeAt(0);
+        for (var j = 0; j < items.length; j++) {
+          if (visited[j]) continue;
+          final d = distanceBetween(items[cur].location, items[j].location);
+          if (d <= clusterDistanceMeters) {
+            visited[j] = true;
+            cluster.add(items[j]);
+            queue.add(j);
+          }
+        }
+      }
+
+      // หาจุดศูนย์กลาง (centroid) ของกลุ่ม
+      var sumLat = 0.0;
+      var sumLng = 0.0;
+      for (final s in cluster) {
+        sumLat += s.location.latitude;
+        sumLng += s.location.longitude;
+      }
+      final center = LatLng(sumLat / cluster.length, sumLng / cluster.length);
+
+      // คำนวณรัศมีให้ครอบคลุมทุกหมุดในกลุ่มพร้อมขอบเผื่อ
+      var maxSpread = 0.0;
+      for (final s in cluster) {
+        final d = distanceBetween(center, s.location);
+        if (d > maxSpread) maxSpread = d;
+      }
+
+      final hasUrgent = cluster.any((s) => s.status == StrayStatus.urgent);
+      final hasNeedCare = cluster.any(
+        (s) => s.status == StrayStatus.injured || s.status == StrayStatus.sick,
+      );
+
+      final String level;
+      final String name;
+      final double minRadius;
+      if (cluster.length >= 3 || hasUrgent) {
+        level = 'high';
+        name = 'พื้นที่พบสัตว์จำนวนมาก (${cluster.length} เคส)';
+        minRadius = 280;
+      } else if (cluster.length == 2 || hasNeedCare) {
+        level = 'medium';
+        name = 'พื้นที่ความหนาแน่นปานกลาง (${cluster.length} เคส)';
+        minRadius = 230;
+      } else {
+        level = 'low';
+        name = 'พื้นที่ความหนาแน่นน้อย (${cluster.length} เคส)';
+        minRadius = 180;
+      }
+
+      final radius = math.min(600.0, math.max(minRadius, maxSpread + 120.0));
+      zones.add(DensityZone(
+        name: name,
+        center: center,
+        radiusMeters: radius,
+        densityLevel: level,
+        animalCount: cluster.length,
+      ));
+    }
+
+    return zones;
+  }
+
+  List<DensityZone> get densityZones => computeDensityZones(strays);
 
   void setRole(UserRole r) {
     role = r;
@@ -198,6 +301,11 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void removeStray(String id) {
+    strays.removeWhere((s) => s.id == id);
+    notifyListeners();
+  }
+
   /// สัตว์จรจัดเรียงจากใกล้ไปไกล
   List<StrayReport> strayByDistance() =>
       [...strays]..sort((a, b) =>
@@ -209,9 +317,33 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void removeLostPet(String id) {
+    lostPets.removeWhere((p) => p.id == id);
+    notifyListeners();
+  }
+
   // ------------------------------------------------------- UC3 หาบ้าน
   void addAdoption(AdoptionPet p) {
     adoptions.insert(0, p);
+    notifyListeners();
+  }
+
+  void removeAdoption(String id) {
+    adoptions.removeWhere((a) => a.id == id);
+    requestedAdoptionIds.remove(id);
+    notifyListeners();
+  }
+
+  bool hasRequestedAdoption(String adoptionId) =>
+      requestedAdoptionIds.contains(adoptionId);
+
+  void submitAdoptionInterest(String adoptionId) {
+    requestedAdoptionIds.add(adoptionId);
+    notifyListeners();
+  }
+
+  void removeFoundation(String id) {
+    foundations.removeWhere((f) => f.id == id);
     notifyListeners();
   }
 
@@ -263,42 +395,7 @@ class AppStore extends ChangeNotifier {
         defaultLocation.latitude + dLat, defaultLocation.longitude + dLng);
     final now = DateTime.now();
 
-    strays.addAll([
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.dog,
-        description: 'สีน้ำตาล',
-        status: StrayStatus.normal,
-        location: near(0.0025, 0.0015),
-        reportedAt: now.subtract(const Duration(minutes: 15)),
-      ),
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.cat,
-        description: 'สีส้มลายเสือ',
-        symptoms: 'ขาหลังเจ็บ เดินกะเผลก',
-        status: StrayStatus.injured,
-        location: near(-0.004, 0.003),
-        reportedAt: now.subtract(const Duration(hours: 2)),
-      ),
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.dog,
-        description: 'สีดำ ปลอกคอแดง',
-        status: StrayStatus.normal,
-        location: near(0.006, -0.004),
-        reportedAt: now.subtract(const Duration(hours: 5)),
-      ),
-      StrayReport(
-        id: _newId('s'),
-        type: AnimalType.dog,
-        description: 'สีขาว',
-        symptoms: 'ผอมมาก มีแผลที่หลัง',
-        status: StrayStatus.sick,
-        location: near(-0.002, -0.006),
-        reportedAt: now.subtract(const Duration(days: 1)),
-      ),
-    ]);
+    strays.addAll(_buildSampleStrays(defaultLocation));
 
     lostPets.addAll([
       LostPet(

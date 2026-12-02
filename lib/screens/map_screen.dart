@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart' hide Path;
 import '../data/app_store.dart';
 import '../models/models.dart';
 import '../services/location_service.dart';
+import '../services/map_launcher.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/haversine.dart';
@@ -104,7 +105,7 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Widget _buildMap(List<StrayReport> strays) {
-    final zones = _store.densityZones;
+    final zones = _store.computeDensityZones(strays);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
@@ -125,7 +126,7 @@ class _MapScreenState extends State<MapScreen> {
                 userAgentPackageName: 'com.example.stray_animal_app',
               ),
 
-              // 1. วงพื้นที่ความหนาแน่น (ส้ม = เยอะมาก/แออัด, เหลือง = กลางๆ, เขียว = น้อย)
+              // 1. วงพื้นที่ความหนาแน่น (คำนวณอัตโนมัติจากตำแหน่งหมุดจริงทุกจุด)
               if (_showDensityZones)
                 CircleLayer(
                   circles: [
@@ -136,23 +137,23 @@ class _MapScreenState extends State<MapScreen> {
                         useRadiusInMeter: true,
                         color: switch (z.densityLevel) {
                           'high' =>
-                            const Color(0xFFE5884B).withValues(alpha: 0.32), // ส้ม
+                            const Color(0xFFE5884B).withValues(alpha: 0.28),
                           'medium' =>
-                            const Color(0xFFF5D06F).withValues(alpha: 0.35), // เหลือง
+                            const Color(0xFFF5D06F).withValues(alpha: 0.30),
                           _ =>
-                            const Color(0xFF8BC34A).withValues(alpha: 0.28), // เขียว
+                            const Color(0xFF8BC34A).withValues(alpha: 0.24),
                         },
                         borderColor: switch (z.densityLevel) {
                           'high' => const Color(0xFFD67332),
                           'medium' => const Color(0xFFDDAE27),
                           _ => const Color(0xFF72A738),
                         },
-                        borderStrokeWidth: 2.2,
+                        borderStrokeWidth: 2.0,
                       ),
                   ],
                 ),
 
-              // 2. หมุดสัตว์จรจัด (ทรง Outline + จุดกึ่งกลาง ตามรูปที่ 3)
+              // 2. หมุดสัตว์จรจัด (ทรง Outline + จุดกึ่งกลาง)
               MarkerLayer(
                 markers: [
                   // หมุดตำแหน่งผู้ใช้ปัจจุบัน (จุดสีฟ้า)
@@ -172,7 +173,7 @@ class _MapScreenState extends State<MapScreen> {
                     ),
                   ),
 
-                  // หมุดสัตว์จรจัดตามแบบรูปที่ 3
+                  // หมุดสัตว์จรจัด
                   for (final s in strays)
                     Marker(
                       point: s.location,
@@ -182,7 +183,12 @@ class _MapScreenState extends State<MapScreen> {
                       child: OutlineMapPin(
                         color: pinColor(s.status),
                         isSelected: _selected == s,
-                        onTap: () => setState(() => _selected = s),
+                        onTap: () {
+                          setState(() => _selected = s);
+                          if (_mapReady) {
+                            _map.move(s.location, _map.camera.zoom);
+                          }
+                        },
                       ),
                     ),
                 ],
@@ -190,29 +196,52 @@ class _MapScreenState extends State<MapScreen> {
             ],
           ),
 
-          // แถบคำอธิบายสีความหนาแน่น (Legend) ด้านบนซ้าย
+          // แถบคำอธิบายสีความหนาแน่น (Legend) แบบ Responsive ไม่ล้นจอ
           Positioned(
             left: 10,
+            right: 10,
             top: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: const [
-                  BoxShadow(
-                      color: Colors.black12, blurRadius: 4, offset: Offset(0, 2))
-                ],
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.94),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: const [
+                    BoxShadow(
+                        color: Colors.black12,
+                        blurRadius: 4,
+                        offset: Offset(0, 2))
+                  ],
+                ),
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  children: [
+                    _legendDot(const Color(0xFFE5884B), 'หนาแน่นสูง'),
+                    _legendDot(const Color(0xFFF5D06F), 'ปานกลาง'),
+                    _legendDot(const Color(0xFF8BC34A), 'น้อย'),
+                  ],
+                ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _legendDot(const Color(0xFFE5884B), 'เยอะมาก (ส้ม)'),
-                  const SizedBox(width: 8),
-                  _legendDot(const Color(0xFFF5D06F), 'ปานกลาง (เหลือง)'),
-                  const SizedBox(width: 8),
-                  _legendDot(const Color(0xFF8BC34A), 'น้อย (เขียว)'),
-                ],
+            ),
+          ),
+
+          // ป้ายอ้างอิงแผนที่ OpenStreetMap ด้านซ้ายล่าง
+          Positioned(
+            left: 10,
+            bottom: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                '© OpenStreetMap',
+                style: TextStyle(fontSize: 10, color: AppColors.muted),
               ),
             ),
           ),
@@ -380,6 +409,15 @@ class _StrayCard extends StatelessWidget {
               ],
             ),
           ),
+          IconButton(
+            tooltip: 'นำทางไปยังจุดนี้',
+            onPressed: () => MapLauncher.showNavigationSheet(
+              context,
+              title: report.title,
+              location: report.location,
+            ),
+            icon: const Icon(Icons.directions_outlined, color: AppColors.brown),
+          ),
           TextButton(
             onPressed: () => showStrayDetail(context, report),
             child: const Text('ดูเคส',
@@ -434,6 +472,20 @@ void showStrayDetail(BuildContext context, StrayReport r) {
             const SizedBox(height: 6),
             Text('แจ้งเมื่อ ${timeAgo(r.reportedAt)}',
                 style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFBED37F),
+                foregroundColor: AppColors.brown,
+              ),
+              onPressed: () => MapLauncher.showNavigationSheet(
+                ctx,
+                title: r.title,
+                location: r.location,
+              ),
+              icon: const Icon(Icons.directions),
+              label: const Text('นำทางไปยังจุดที่พบ (Google / Apple Maps)'),
+            ),
             if (nearestFoundation != null) ...[
               const Divider(height: 28),
               const Text('มูลนิธิที่ใกล้จุดนี้ที่สุด',
@@ -444,6 +496,16 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                 title: Text(nearestFoundation.name),
                 subtitle: Text(
                     '${formatDistance(distanceBetween(nearestFoundation.location, r.location))} · ${nearestFoundation.email}'),
+                trailing: IconButton(
+                  tooltip: 'นำทางไปมูลนิธิ',
+                  icon: const Icon(Icons.directions_outlined,
+                      color: AppColors.berry),
+                  onPressed: () => MapLauncher.showNavigationSheet(
+                    ctx,
+                    title: nearestFoundation.name,
+                    location: nearestFoundation.location,
+                  ),
+                ),
               ),
             ],
           ],
