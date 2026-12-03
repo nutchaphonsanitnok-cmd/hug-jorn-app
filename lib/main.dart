@@ -9,10 +9,15 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-  await AppStore.instance.initFirebase();
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    await AppStore.instance.initFirebase();
+  } catch (e, st) {
+    debugPrint('Firebase initialization error: $e\n$st');
+    AppStore.instance.lastError = 'เชื่อมต่อ Firebase ไม่สำเร็จ: $e';
+  }
   runApp(const StrayApp());
 }
 
