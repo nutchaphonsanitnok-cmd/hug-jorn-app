@@ -3,7 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 
 /// รูปแบบแผนที่ที่ผู้ใช้สามารถสลับได้เหมือน Google Maps Layer Switcher
 enum AppMapStyle {
-  /// โทนสีพาสเทลสะอาดตา ถนนและสวนสาธารณะอ่านง่ายคล้าย Google Maps (CARTO Voyager)
+  /// โทนสีพาสเทลสะอาดตา ถนนและสวนสาธารณะอ่านง่ายคล้าย Google Maps (Esri World Topo)
   friendly,
 
   /// ภาพถ่ายดาวเทียม (Esri World Imagery)
@@ -46,23 +46,19 @@ extension AppMapStyleInfo on AppMapStyle {
 
   String get urlTemplate => switch (this) {
         AppMapStyle.friendly =>
-          'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
         AppMapStyle.satellite =>
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         AppMapStyle.detailed =>
           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       };
 
-  List<String> get subdomains => switch (this) {
-        AppMapStyle.friendly => const ['a', 'b', 'c', 'd'],
-        AppMapStyle.satellite => const [],
-        AppMapStyle.detailed => const [],
-      };
+  List<String> get subdomains => const [];
 
-  bool get supportsRetina => this == AppMapStyle.friendly;
+  bool get supportsRetina => false;
 
   String get attribution => switch (this) {
-        AppMapStyle.friendly => '© CARTO · © OpenStreetMap',
+        AppMapStyle.friendly => '© Esri · World Topo Map',
         AppMapStyle.satellite => '© Esri · World Imagery',
         AppMapStyle.detailed => '© OpenStreetMap',
       };
