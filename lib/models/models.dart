@@ -472,6 +472,8 @@ class AppUser {
     this.phone = '',
     this.foundationName = '',
     this.foundationId = '',
+    this.photoUrl = '',
+    this.authProvider = 'password',
   });
 
   final String id; // Firebase Auth UID
@@ -482,6 +484,30 @@ class AppUser {
   final String phone;
   final String foundationName;
   final String foundationId;
+  final String photoUrl; // รูปโปรไฟล์จาก Google หรือบัญชีผู้ใช้
+  final String authProvider; // 'password' | 'google'
+
+  AppUser copyWith({
+    String? name,
+    String? email,
+    UserRole? role,
+    String? phone,
+    String? foundationName,
+    String? foundationId,
+    String? photoUrl,
+    String? authProvider,
+  }) =>
+      AppUser(
+        id: id,
+        name: name ?? this.name,
+        email: email ?? this.email,
+        role: role ?? this.role,
+        phone: phone ?? this.phone,
+        foundationName: foundationName ?? this.foundationName,
+        foundationId: foundationId ?? this.foundationId,
+        photoUrl: photoUrl ?? this.photoUrl,
+        authProvider: authProvider ?? this.authProvider,
+      );
 
   Map<String, dynamic> toMap() => {
         'name': name,
@@ -490,6 +516,8 @@ class AppUser {
         'phone': phone,
         'foundationName': foundationName,
         'foundationId': foundationId,
+        'photoUrl': photoUrl,
+        'authProvider': authProvider,
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
@@ -502,6 +530,8 @@ class AppUser {
       phone: (map['phone'] as String?) ?? '',
       foundationName: (map['foundationName'] as String?) ?? '',
       foundationId: (map['foundationId'] as String?) ?? '',
+      photoUrl: (map['photoUrl'] as String?) ?? '',
+      authProvider: (map['authProvider'] as String?) ?? 'password',
     );
   }
 }

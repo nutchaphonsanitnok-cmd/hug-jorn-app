@@ -26,6 +26,7 @@ class AppStore extends ChangeNotifier {
 
   bool firebaseReady = false;
   bool authInitializing = false;
+  bool _syncingAuthProfile = false;
   String? lastError;
 
   LatLng userLocation = defaultLocation;
@@ -64,6 +65,24 @@ class AppStore extends ChangeNotifier {
     firebaseReady = true;
     authInitializing = true;
     notifyListeners();
+
+    if (kIsWeb) {
+      // กำหนดให้จำสถานะการเข้าสู่ระบบไว้ในอุปกรณ์ (Local Persistence)
+      try {
+        await _auth.setPersistence(Persistence.LOCAL);
+      } catch (e) {
+        debugPrint('Set web persistence warning: $e');
+      }
+      // รองรับกรณีกลับมาจากการล็อกอิน Google แบบ Redirect (เมื่อเบราว์เซอร์บล็อก Popup)
+      try {
+        final redirectResult = await _auth.getRedirectResult();
+        if (redirectResult.user != null) {
+          await _syncUserProfileFromFirebaseUser(redirectResult.user!);
+        }
+      } catch (e) {
+        debugPrint('Google redirect result warning: $e');
+      }
+    }
 
     _listenPublicCollections();
 
@@ -156,25 +175,35 @@ class AppStore extends ChangeNotifier {
     _profileSub = userDocRef.snapshots().listen(
       (doc) async {
         if (!doc.exists || doc.data() == null) {
-          // กรณีสร้างบัญชีใน Firebase Console โดยตรง ยังไม่มีเอกสารใน users/{uid}
+          // หากกำลังลงทะเบียนหรือซิงก์ข้อมูลจาก Google อยู่ รอให้เขียนข้อมูลครบก่อน
+          if (_syncingAuthProfile) return;
+
+          // กรณีสร้างบัญชีใน Firebase Console หรือล็อกอินด้วย Google โดยยังไม่มีเอกสารใน users/{uid}
           final fallbackUser = AppUser(
             id: firebaseUser.uid,
-            name: (firebaseUser.displayName?.trim().isNotEmpty ?? false)
-                ? firebaseUser.displayName!.trim()
-                : (firebaseUser.email?.split('@').first ?? 'ผู้ใช้งาน HUG JORN'),
-            email: firebaseUser.email ?? '',
+            name: _resolveDisplayName(firebaseUser),
+            email: (firebaseUser.email ?? '').trim().toLowerCase(),
             role: UserRole.member,
+            phone: firebaseUser.phoneNumber ?? '',
+            photoUrl: firebaseUser.photoURL ?? '',
+            authProvider: _detectAuthProvider(firebaseUser),
           );
           try {
             await userDocRef.set({
               ...fallbackUser.toMap(),
               'createdAt': FieldValue.serverTimestamp(),
+              'lastLoginAt': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
           } catch (e) {
             debugPrint('Create default user doc error: $e');
           }
+          final changed = currentUser?.id != fallbackUser.id ||
+              currentUser?.role != fallbackUser.role;
           currentUser = fallbackUser;
           role = fallbackUser.role;
+          if (changed) {
+            _listenUserScopedCollections(fallbackUser);
+          }
         } else {
           final loaded = AppUser.fromMap(doc.id, doc.data()!);
           final roleChanged = currentUser?.role != loaded.role ||
@@ -192,9 +221,12 @@ class AppStore extends ChangeNotifier {
         debugPrint('User profile listener error: $e');
         currentUser ??= AppUser(
           id: firebaseUser.uid,
-          name: firebaseUser.displayName ?? 'ผู้ใช้งาน HUG JORN',
-          email: firebaseUser.email ?? '',
+          name: _resolveDisplayName(firebaseUser),
+          email: (firebaseUser.email ?? '').trim().toLowerCase(),
           role: UserRole.member,
+          phone: firebaseUser.phoneNumber ?? '',
+          photoUrl: firebaseUser.photoURL ?? '',
+          authProvider: _detectAuthProvider(firebaseUser),
         );
         authInitializing = false;
         notifyListeners();
@@ -309,11 +341,203 @@ class AppStore extends ChangeNotifier {
   String newId(String prefix) => _newId(prefix);
 
   // ------------------------------------------------------------- Authentication
+  String _resolveDisplayName(User firebaseUser) {
+    final dn = firebaseUser.displayName?.trim() ?? '';
+    if (dn.isNotEmpty) return dn;
+    final email = firebaseUser.email?.trim() ?? '';
+    if (email.contains('@')) return email.split('@').first;
+    return 'ผู้ใช้งาน HUG JORN';
+  }
+
+  String _detectAuthProvider(User firebaseUser) {
+    final isGoogle =
+        firebaseUser.providerData.any((p) => p.providerId == 'google.com');
+    return isGoogle ? 'google' : 'password';
+  }
+
+  /// ดึงชื่อ อีเมล รูปโปรไฟล์ และเบอร์โทรจากบัญชี Firebase/Google มาซิงก์ลง Firestore
+  /// - ถ้ายังไม่มีบัญชีใน HUG JORN จะลงทะเบียนอัตโนมัติให้ทันที
+  /// - ถ้าเคยมีบัญชีอยู่แล้ว จะคงสิทธิ์ (role) และข้อมูลเดิมไว้ พร้อมอัปเดตข้อมูลที่ขาด
+  Future<bool> _syncUserProfileFromFirebaseUser(
+    User firebaseUser, {
+    UserRole preferredRole = UserRole.member,
+    String phone = '',
+    String foundationName = '',
+  }) async {
+    final uid = firebaseUser.uid;
+    final userDocRef = _db.collection('users').doc(uid);
+    final googleName = _resolveDisplayName(firebaseUser);
+    final googleEmail = (firebaseUser.email ?? '').trim().toLowerCase();
+    final googlePhoto = (firebaseUser.photoURL ?? '').trim();
+    final googlePhone = phone.trim().isNotEmpty
+        ? phone.trim()
+        : (firebaseUser.phoneNumber ?? '').trim();
+    final provider = _detectAuthProvider(firebaseUser);
+    final safeRole = preferredRole == UserRole.foundation
+        ? UserRole.foundation
+        : UserRole.member;
+
+    final existingDoc = await userDocRef.get();
+    final isNewUser = !existingDoc.exists || existingDoc.data() == null;
+
+    if (isNewUser) {
+      final newUser = AppUser(
+        id: uid,
+        name: googleName,
+        email: googleEmail,
+        role: safeRole,
+        phone: googlePhone,
+        foundationName:
+            safeRole == UserRole.foundation ? foundationName.trim() : '',
+        photoUrl: googlePhoto,
+        authProvider: provider,
+      );
+      await userDocRef.set({
+        ...newUser.toMap(),
+        'createdAt': FieldValue.serverTimestamp(),
+        'lastLoginAt': FieldValue.serverTimestamp(),
+      });
+      final changed =
+          currentUser?.id != newUser.id || currentUser?.role != newUser.role;
+      currentUser = newUser;
+      role = newUser.role;
+      if (changed) _listenUserScopedCollections(newUser);
+      notifyListeners();
+      return true;
+    }
+
+    final existing = AppUser.fromMap(existingDoc.id, existingDoc.data()!);
+    final mergedName = (existing.name.trim().isEmpty ||
+            existing.name == 'ผู้ใช้งาน HUG JORN')
+        ? googleName
+        : existing.name;
+    final mergedEmail =
+        existing.email.trim().isEmpty ? googleEmail : existing.email;
+    final mergedPhoto =
+        googlePhoto.isNotEmpty ? googlePhoto : existing.photoUrl;
+    final mergedPhone =
+        existing.phone.trim().isEmpty ? googlePhone : existing.phone;
+
+    final updatedUser = existing.copyWith(
+      name: mergedName,
+      email: mergedEmail,
+      phone: mergedPhone,
+      photoUrl: mergedPhoto,
+      authProvider: provider,
+    );
+
+    await userDocRef.update({
+      'name': updatedUser.name,
+      'email': updatedUser.email,
+      'role': existing.role.name, // คงสิทธิ์เดิมไว้เสมอ (ผ่าน Firestore Rules)
+      'phone': updatedUser.phone,
+      'photoUrl': updatedUser.photoUrl,
+      'authProvider': updatedUser.authProvider,
+      'lastLoginAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+
+    final changed = currentUser?.id != updatedUser.id ||
+        currentUser?.role != updatedUser.role;
+    currentUser = updatedUser;
+    role = updatedUser.role;
+    if (changed) _listenUserScopedCollections(updatedUser);
+    notifyListeners();
+    return false;
+  }
+
+  /// เข้าสู่ระบบ / ลงทะเบียนอัตโนมัติด้วยบัญชี Google และจำสถานะการล็อกอินไว้
+  Future<({String? error, bool isNewUser, bool redirected})> loginWithGoogle({
+    UserRole preferredRole = UserRole.member,
+    String phone = '',
+    String foundationName = '',
+  }) async {
+    if (!firebaseReady) {
+      return (
+        error: 'ยังไม่ได้เชื่อมต่อ Firebase กรุณาตรวจสอบการตั้งค่า',
+        isNewUser: false,
+        redirected: false,
+      );
+    }
+
+    final provider = GoogleAuthProvider()
+      ..addScope('email')
+      ..addScope('profile')
+      ..setCustomParameters({'prompt': 'select_account'});
+
+    _syncingAuthProfile = true;
+    try {
+      UserCredential cred;
+      if (kIsWeb) {
+        try {
+          await _auth.setPersistence(Persistence.LOCAL);
+        } catch (e) {
+          debugPrint('Set web persistence warning: $e');
+        }
+        try {
+          cred = await _auth.signInWithPopup(provider);
+        } on FirebaseAuthException catch (e) {
+          if (e.code == 'popup-blocked') {
+            await _auth.signInWithRedirect(provider);
+            return (error: null, isNewUser: false, redirected: true);
+          }
+          rethrow;
+        }
+      } else if (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS) {
+        cred = await _auth.signInWithProvider(provider);
+      } else {
+        return (
+          error:
+              'การเข้าสู่ระบบด้วย Google รองรับบน Web, Android และ iOS (กรุณาใช้อีเมล/รหัสผ่านบนแพลตฟอร์มนี้)',
+          isNewUser: false,
+          redirected: false,
+        );
+      }
+
+      final firebaseUser = cred.user;
+      if (firebaseUser == null) {
+        return (
+          error: 'ไม่พบข้อมูลบัญชี Google กรุณาลองใหม่อีกครั้ง',
+          isNewUser: false,
+          redirected: false,
+        );
+      }
+
+      final isNewUser = await _syncUserProfileFromFirebaseUser(
+        firebaseUser,
+        preferredRole: preferredRole,
+        phone: phone,
+        foundationName: foundationName,
+      );
+      return (error: null, isNewUser: isNewUser, redirected: false);
+    } on FirebaseAuthException catch (e) {
+      return (
+        error: _thaiAuthError(e),
+        isNewUser: false,
+        redirected: false,
+      );
+    } catch (e) {
+      return (
+        error: 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ: $e',
+        isNewUser: false,
+        redirected: false,
+      );
+    } finally {
+      _syncingAuthProfile = false;
+    }
+  }
+
   Future<String?> login(String email, String password) async {
     if (!firebaseReady) {
       return 'ยังไม่ได้เชื่อมต่อ Firebase กรุณาตรวจสอบการตั้งค่า';
     }
     try {
+      if (kIsWeb) {
+        try {
+          await _auth.setPersistence(Persistence.LOCAL);
+        } catch (_) {}
+      }
       await _auth.signInWithEmailAndPassword(
         email: email.trim(),
         password: password,
@@ -337,7 +561,13 @@ class AppStore extends ChangeNotifier {
     if (!firebaseReady) {
       return 'ยังไม่ได้เชื่อมต่อ Firebase กรุณาตรวจสอบการตั้งค่า';
     }
+    _syncingAuthProfile = true;
     try {
+      if (kIsWeb) {
+        try {
+          await _auth.setPersistence(Persistence.LOCAL);
+        } catch (_) {}
+      }
       final cred = await _auth.createUserWithEmailAndPassword(
         email: email.trim(),
         password: password,
@@ -352,21 +582,61 @@ class AppStore extends ChangeNotifier {
         role: userRole,
         phone: phone.trim(),
         foundationName: foundationName.trim(),
+        authProvider: 'password',
       );
 
       await _db.collection('users').doc(uid).set({
         ...newUser.toMap(),
         'createdAt': FieldValue.serverTimestamp(),
+        'lastLoginAt': FieldValue.serverTimestamp(),
       });
 
+      final changed =
+          currentUser?.id != newUser.id || currentUser?.role != newUser.role;
       currentUser = newUser;
       role = newUser.role;
+      if (changed) _listenUserScopedCollections(newUser);
       notifyListeners();
       return null;
     } on FirebaseAuthException catch (e) {
       return _thaiAuthError(e);
     } catch (e) {
       return 'ลงทะเบียนไม่สำเร็จ: $e';
+    } finally {
+      _syncingAuthProfile = false;
+    }
+  }
+
+  Future<String?> updateProfile({
+    required String name,
+    String phone = '',
+    String foundationName = '',
+  }) async {
+    final user = currentUser;
+    if (!firebaseReady || user == null) {
+      return 'ยังไม่ได้เข้าสู่ระบบหรือเชื่อมต่อ Firebase';
+    }
+    try {
+      final cleanName = name.trim();
+      final cleanPhone = phone.trim();
+      final cleanFoundation = foundationName.trim();
+      await _db.collection('users').doc(user.id).update({
+        'name': cleanName,
+        'phone': cleanPhone,
+        'foundationName': cleanFoundation,
+        'role': user.role.name,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      await _auth.currentUser?.updateDisplayName(cleanName);
+      currentUser = user.copyWith(
+        name: cleanName,
+        phone: cleanPhone,
+        foundationName: cleanFoundation,
+      );
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'อัปเดตโปรไฟล์ไม่สำเร็จ: $e';
     }
   }
 
@@ -414,12 +684,23 @@ class AppStore extends ChangeNotifier {
         return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
       case 'email-already-in-use':
         return 'อีเมลนี้ถูกลงทะเบียนใช้งานแล้ว';
+      case 'account-exists-with-different-credential':
+        return 'อีเมลนี้เคยลงทะเบียนด้วยวิธีอื่นแล้ว กรุณาเข้าสู่ระบบด้วยอีเมลและรหัสผ่าน';
       case 'invalid-email':
         return 'รูปแบบอีเมลไม่ถูกต้อง';
       case 'weak-password':
         return 'รหัสผ่านอ่อนเกินไป (ต้องมีอย่างน้อย 6 ตัวอักษร)';
+      case 'popup-closed-by-user':
+      case 'cancelled-popup-request':
+      case 'canceled':
+      case 'user-cancelled':
+        return 'ยกเลิกการเข้าสู่ระบบด้วย Google';
+      case 'popup-blocked':
+        return 'เบราว์เซอร์บล็อกหน้าต่างเข้าสู่ระบบ Google กรุณาอนุญาตป๊อปอัปแล้วลองใหม่';
+      case 'unauthorized-domain':
+        return 'โดเมนนี้ยังไม่ได้รับอนุญาตใน Firebase Console (Authentication > Settings > Authorized domains)';
       case 'operation-not-allowed':
-        return 'ยังไม่ได้เปิดใช้งาน Email/Password ใน Firebase Console > Authentication > Sign-in method';
+        return 'ยังไม่ได้เปิดใช้งาน Google Sign-In หรือ Email/Password ใน Firebase Console > Authentication > Sign-in method';
       case 'network-request-failed':
         return 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาลองใหม่';
       case 'too-many-requests':

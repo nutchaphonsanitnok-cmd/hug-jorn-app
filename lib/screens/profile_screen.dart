@@ -45,11 +45,10 @@ class ProfileScreen extends StatelessWidget {
               AppCard(
                 padding: const EdgeInsets.all(16),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const CircleAvatar(
-                      radius: 28,
-                      backgroundColor: AppColors.yellow,
-                      child: Icon(Icons.person, color: AppColors.brown),
+                    _ProfileAvatar(
+                      photoUrl: store.currentUser?.photoUrl ?? '',
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -62,37 +61,59 @@ class ProfileScreen extends StatelessWidget {
                           Text(
                               '${store.currentUser?.email ?? ''} · ${store.role.label}',
                               style: const TextStyle(color: AppColors.muted)),
+                          if ((store.currentUser?.phone ?? '').isNotEmpty)
+                            Text(
+                              'โทร: ${store.currentUser!.phone}',
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.muted),
+                            ),
                           const SizedBox(height: 6),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: store.firebaseReady
-                                      ? AppColors.green
-                                      : const Color(0xFFD9534F),
-                                  shape: BoxShape.circle,
+                              if (store.currentUser?.authProvider == 'google')
+                                const TagChip(
+                                  'บัญชี Google',
+                                  color: Color(0xFFE3F2FD),
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  store.firebaseReady
-                                      ? 'เชื่อมต่อ Firebase (strayanimalapp) แล้ว'
-                                      : 'โหมดออฟไลน์ (ยังไม่เชื่อมต่อ Firebase)',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.muted,
-                                    fontWeight: FontWeight.w600,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: store.firebaseReady
+                                          ? AppColors.green
+                                          : const Color(0xFFD9534F),
+                                      shape: BoxShape.circle,
+                                    ),
                                   ),
-                                ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    store.firebaseReady
+                                        ? 'เชื่อมต่อ Firebase แล้ว'
+                                        : 'โหมดออฟไลน์',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.muted,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'แก้ไขข้อมูลโปรไฟล์',
+                      icon: const Icon(Icons.edit_outlined,
+                          size: 20, color: AppColors.muted),
+                      onPressed: () => _openEditProfileDialog(context, store),
                     ),
                   ],
                 ),
@@ -306,6 +327,23 @@ class ProfileScreen extends StatelessWidget {
     }
   }
 
+  void _openEditProfileDialog(BuildContext context, AppStore store) {
+    final user = store.currentUser;
+    if (user == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _EditProfileSheet(
+        store: store,
+        user: user,
+        parentContext: context,
+      ),
+    );
+  }
+
   void _openRegisterPetDialog(BuildContext context, AppStore store) {
     showModalBottomSheet<void>(
       context: context,
@@ -316,6 +354,142 @@ class ProfileScreen extends StatelessWidget {
       builder: (_) => _RegisterPetSheet(
         store: store,
         parentContext: context,
+      ),
+    );
+  }
+}
+
+class _ProfileAvatar extends StatelessWidget {
+  const _ProfileAvatar({required this.photoUrl});
+  final String photoUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    if (photoUrl.isEmpty) {
+      return const CircleAvatar(
+        radius: 28,
+        backgroundColor: AppColors.yellow,
+        child: Icon(Icons.person, color: AppColors.brown),
+      );
+    }
+    return ClipOval(
+      child: Image.network(
+        photoUrl,
+        width: 56,
+        height: 56,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => const CircleAvatar(
+          radius: 28,
+          backgroundColor: AppColors.yellow,
+          child: Icon(Icons.person, color: AppColors.brown),
+        ),
+      ),
+    );
+  }
+}
+
+class _EditProfileSheet extends StatefulWidget {
+  const _EditProfileSheet({
+    required this.store,
+    required this.user,
+    required this.parentContext,
+  });
+
+  final AppStore store;
+  final AppUser user;
+  final BuildContext parentContext;
+
+  @override
+  State<_EditProfileSheet> createState() => _EditProfileSheetState();
+}
+
+class _EditProfileSheetState extends State<_EditProfileSheet> {
+  late final _nameCtrl = TextEditingController(text: widget.user.name);
+  late final _phoneCtrl = TextEditingController(text: widget.user.phone);
+  late final _foundationCtrl =
+      TextEditingController(text: widget.user.foundationName);
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _foundationCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_nameCtrl.text.trim().isEmpty) {
+      showSnack(widget.parentContext, 'กรุณากรอกชื่อผู้ใช้งาน');
+      return;
+    }
+    setState(() => _saving = true);
+    final err = await widget.store.updateProfile(
+      name: _nameCtrl.text.trim(),
+      phone: _phoneCtrl.text.trim(),
+      foundationName: widget.user.role == UserRole.foundation
+          ? _foundationCtrl.text.trim()
+          : widget.user.foundationName,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (err != null) {
+      if (widget.parentContext.mounted) {
+        showSnack(widget.parentContext, err);
+      }
+      return;
+    }
+    Navigator.pop(context);
+    if (widget.parentContext.mounted) {
+      showSnack(widget.parentContext, 'บันทึกข้อมูลโปรไฟล์เรียบร้อยแล้ว');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+            20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('แก้ไขข้อมูลโปรไฟล์',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              const FieldLabel('ชื่อ-นามสกุล *'),
+              TextField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(hintText: 'กรอกชื่อของคุณ'),
+              ),
+              const FieldLabel('เบอร์โทรศัพท์'),
+              TextField(
+                controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(hintText: '08x-xxx-xxxx'),
+              ),
+              if (widget.user.role == UserRole.foundation) ...[
+                const FieldLabel('ชื่อมูลนิธิ / องค์กรที่สังกัด'),
+                TextField(
+                  controller: _foundationCtrl,
+                  decoration: const InputDecoration(hintText: 'กรอกชื่อมูลนิธิ'),
+                ),
+              ],
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: _saving ? null : _save,
+                child: _saving
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.4),
+                      )
+                    : const Text('บันทึกการเปลี่ยนแปลง'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

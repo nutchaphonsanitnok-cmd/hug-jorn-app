@@ -10,6 +10,7 @@ import '../services/location_service.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/map_style.dart';
 import 'home_shell.dart';
 import 'map_screen.dart' show statusColor;
 
@@ -171,37 +172,91 @@ class _StrayReportFormState extends State<StrayReportForm> {
       children: [
         const FieldLabel('1. ระบุตำแหน่งที่พบ (แตะบนแผนที่เพื่อย้ายหมุด)'),
         SizedBox(
-          height: 220,
+          height: 240,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: FlutterMap(
-              mapController: _map,
-              options: MapOptions(
-                initialCenter: _pin,
-                initialZoom: 16,
-                backgroundColor: AppColors.mapWater,
-                onMapReady: () => _mapReady = true,
-                onTap: (_, latLng) => setState(() {
-                  _pin = latLng;
-                  _pinConfirmed = false;
-                }),
-              ),
+            borderRadius: BorderRadius.circular(18),
+            child: Stack(
               children: [
-                TileLayer(
-                  urlTemplate:
-                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.example.stray_animal_app',
-                ),
-                MarkerLayer(markers: [
-                  Marker(
-                    point: _pin,
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.topCenter,
-                    child: const Icon(Icons.location_on,
-                        size: 44, color: AppColors.berry),
+                FlutterMap(
+                  mapController: _map,
+                  options: MapOptions(
+                    initialCenter: _pin,
+                    initialZoom: 16,
+                    backgroundColor: AppMapStyle.friendly.backgroundColor,
+                    onMapReady: () => _mapReady = true,
+                    onTap: (_, latLng) => setState(() {
+                      _pin = latLng;
+                      _pinConfirmed = false;
+                    }),
                   ),
-                ]),
+                  children: [
+                    buildAppTileLayer(AppMapStyle.friendly, context: context),
+                    MarkerLayer(markers: [
+                      Marker(
+                        point: _pin,
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.topCenter,
+                        child: const Icon(Icons.location_on,
+                            size: 44, color: Color(0xFFEA4335)),
+                      ),
+                    ]),
+                  ],
+                ),
+                Positioned(
+                  right: 8,
+                  bottom: 8,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.black12,
+                          blurRadius: 6,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(18)),
+                          onTap: () {
+                            if (!_mapReady) return;
+                            _map.move(_map.camera.center,
+                                (_map.camera.zoom + 1).clamp(5.0, 18.5));
+                          },
+                          child: const SizedBox(
+                            width: 34,
+                            height: 32,
+                            child: Icon(Icons.add, size: 18),
+                          ),
+                        ),
+                        const SizedBox(
+                          width: 20,
+                          child: Divider(height: 1, color: Color(0xFFE8EAED)),
+                        ),
+                        InkWell(
+                          borderRadius: const BorderRadius.vertical(
+                              bottom: Radius.circular(18)),
+                          onTap: () {
+                            if (!_mapReady) return;
+                            _map.move(_map.camera.center,
+                                (_map.camera.zoom - 1).clamp(5.0, 18.5));
+                          },
+                          child: const SizedBox(
+                            width: 34,
+                            height: 32,
+                            child: Icon(Icons.remove, size: 18),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

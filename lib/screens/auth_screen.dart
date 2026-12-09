@@ -18,6 +18,9 @@ class _AuthScreenState extends State<AuthScreen> {
   final _store = AppStore.instance;
   bool _isLogin = true; // true = Login, false = Register
   bool _loading = false;
+  bool _googleLoading = false;
+
+  bool get _busy => _loading || _googleLoading;
 
   // Login controllers
   final _loginEmailCtrl = TextEditingController();
@@ -122,6 +125,35 @@ class _AuthScreenState extends State<AuthScreen> {
     }
 
     showSnack(context, 'ลงทะเบียนสำเร็จ! ยินดีต้อนรับสู่ HUG JORN 🐾');
+    widget.onSuccess?.call();
+  }
+
+  Future<void> _submitGoogleSignIn() async {
+    setState(() => _googleLoading = true);
+    final result = await _store.loginWithGoogle(
+      preferredRole: _isLogin ? UserRole.member : _selectedRole,
+      phone: _isLogin ? '' : _regPhoneCtrl.text.trim(),
+      foundationName: (!_isLogin && _selectedRole == UserRole.foundation)
+          ? _regFoundationCtrl.text.trim()
+          : '',
+    );
+    if (!mounted) return;
+    setState(() => _googleLoading = false);
+
+    if (result.redirected) return;
+    if (result.error != null) {
+      showSnack(context, result.error!);
+      return;
+    }
+
+    final displayName = _store.currentUser?.name ?? '';
+    final greeting = displayName.isNotEmpty ? 'คุณ $displayName ' : '';
+    showSnack(
+      context,
+      result.isNewUser
+          ? 'ลงทะเบียนและเข้าสู่ระบบด้วย Google สำเร็จ! ยินดีต้อนรับ$greeting🐾'
+          : 'เข้าสู่ระบบด้วย Google สำเร็จ ยินดีต้อนรับ$greeting🐾',
+    );
     widget.onSuccess?.call();
   }
 
@@ -265,6 +297,8 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                         const SizedBox(height: 20),
                         _isLogin ? _buildLoginForm() : _buildRegisterForm(),
+                        const SizedBox(height: 18),
+                        _buildGoogleSection(),
                       ],
                     ),
                   ),
@@ -283,7 +317,7 @@ class _AuthScreenState extends State<AuthScreen> {
     required VoidCallback onTap,
   }) {
     return GestureDetector(
-      onTap: _loading ? null : onTap,
+      onTap: _busy ? null : onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -331,7 +365,7 @@ class _AuthScreenState extends State<AuthScreen> {
         TextField(
           controller: _loginPassCtrl,
           obscureText: _hideLoginPass,
-          onSubmitted: (_) => _loading ? null : _submitLogin(),
+          onSubmitted: (_) => _busy ? null : _submitLogin(),
           decoration: InputDecoration(
             hintText: 'กรอกรหัสผ่านของคุณ',
             prefixIcon: const Icon(Icons.lock_outline, size: 20),
@@ -350,7 +384,7 @@ class _AuthScreenState extends State<AuthScreen> {
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
-            onPressed: _loading ? null : _forgotPassword,
+            onPressed: _busy ? null : _forgotPassword,
             child: const Text(
               'ลืมรหัสผ่าน?',
               style: TextStyle(fontSize: 12, color: AppColors.berry),
@@ -366,7 +400,7 @@ class _AuthScreenState extends State<AuthScreen> {
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
-          onPressed: _loading ? null : _submitLogin,
+          onPressed: _busy ? null : _submitLogin,
           child: _loading
               ? const SizedBox(
                   width: 22,
@@ -471,7 +505,7 @@ class _AuthScreenState extends State<AuthScreen> {
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
-          onPressed: _loading ? null : _submitRegister,
+          onPressed: _busy ? null : _submitRegister,
           child: _loading
               ? const SizedBox(
                   width: 22,
@@ -480,6 +514,77 @@ class _AuthScreenState extends State<AuthScreen> {
                 )
               : const Text('สมัครสมาชิกและเข้าสู่ระบบ',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGoogleSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Row(
+          children: [
+            Expanded(child: Divider(color: Color(0xFFEBE5D8))),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                'หรือ',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF8A7B6C),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            Expanded(child: Divider(color: Color(0xFFEBE5D8))),
+          ],
+        ),
+        const SizedBox(height: 16),
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(50),
+            backgroundColor: Colors.white,
+            foregroundColor: AppColors.brown,
+            side: const BorderSide(color: Color(0xFFDADCE0), width: 1.2),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+          ),
+          onPressed: _busy ? null : _submitGoogleSignIn,
+          child: _googleLoading
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.4),
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const _GoogleLogoIcon(size: 20),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        _isLogin
+                            ? 'เข้าสู่ระบบด้วย Google'
+                            : 'ลงทะเบียนด้วย Google',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.brown,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'ดึงชื่อ อีเมล และรูปโปรไฟล์จากบัญชี Google เพื่อลงทะเบียนเข้า HUG JORN และจดจำการเข้าสู่ระบบให้อัตโนมัติ',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 11, color: Color(0xFF8A7B6C)),
         ),
       ],
     );
@@ -498,4 +603,65 @@ class _AuthScreenState extends State<AuthScreen> {
       ),
     );
   }
+}
+
+/// ไอคอนตัว G 4 สีมาตรฐานของ Google (ไม่ต้องโหลดไฟล์ภาพภายนอก)
+class _GoogleLogoIcon extends StatelessWidget {
+  const _GoogleLogoIcon({this.size = 20});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _GoogleLogoPainter()),
+    );
+  }
+}
+
+class _GoogleLogoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final stroke = s * 0.19;
+    final rect = Rect.fromLTWH(
+      stroke / 2,
+      stroke / 2,
+      s - stroke,
+      s - stroke,
+    );
+
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.butt;
+
+    // แดง (บน-ซ้ายบน)
+    paint.color = const Color(0xFFEA4335);
+    canvas.drawArc(rect, -2.55, 1.85, false, paint);
+
+    // เหลือง (ซ้าย)
+    paint.color = const Color(0xFFFBBC05);
+    canvas.drawArc(rect, 2.55, 1.25, false, paint);
+
+    // เขียว (ล่าง)
+    paint.color = const Color(0xFF34A853);
+    canvas.drawArc(rect, 0.72, 1.9, false, paint);
+
+    // น้ำเงิน (ขวา + ขีดกลางของตัว G)
+    paint.color = const Color(0xFF4285F4);
+    canvas.drawArc(rect, -0.05, 0.85, false, paint);
+
+    final barPaint = Paint()
+      ..color = const Color(0xFF4285F4)
+      ..style = PaintingStyle.fill;
+    canvas.drawRect(
+      Rect.fromLTWH(s * 0.50, s * 0.42, s * 0.46, stroke * 0.92),
+      barPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

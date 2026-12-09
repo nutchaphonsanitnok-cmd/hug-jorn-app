@@ -1420,14 +1420,35 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
             child: AppCard(
               child: Row(
                 children: [
-                  CircleAvatar(
-                    backgroundColor: switch (u.role) {
-                      UserRole.admin => AppColors.pink,
-                      UserRole.foundation => AppColors.yellow,
-                      UserRole.member => AppColors.green.withValues(alpha: 0.4),
-                    },
-                    child: const Icon(Icons.person, color: AppColors.brown),
-                  ),
+                  u.photoUrl.isNotEmpty
+                      ? ClipOval(
+                          child: Image.network(
+                            u.photoUrl,
+                            width: 40,
+                            height: 40,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => CircleAvatar(
+                              backgroundColor: switch (u.role) {
+                                UserRole.admin => AppColors.pink,
+                                UserRole.foundation => AppColors.yellow,
+                                UserRole.member =>
+                                  AppColors.green.withValues(alpha: 0.4),
+                              },
+                              child: const Icon(Icons.person,
+                                  color: AppColors.brown),
+                            ),
+                          ),
+                        )
+                      : CircleAvatar(
+                          backgroundColor: switch (u.role) {
+                            UserRole.admin => AppColors.pink,
+                            UserRole.foundation => AppColors.yellow,
+                            UserRole.member =>
+                              AppColors.green.withValues(alpha: 0.4),
+                          },
+                          child: const Icon(Icons.person,
+                              color: AppColors.brown),
+                        ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

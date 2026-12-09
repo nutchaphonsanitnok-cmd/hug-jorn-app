@@ -10,18 +10,23 @@ import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/haversine.dart';
 import '../widgets/common.dart';
+import '../widgets/map_style.dart';
 import 'home_shell.dart';
 
+const Color _googleBlue = Color(0xFF1A73E8);
+
 Color pinColor(StrayStatus s) => switch (s) {
-      StrayStatus.normal => const Color(0xFF8DA33C), // เขียวมะกอก
-      StrayStatus.injured => const Color(0xFFDCA432), // เหลืองทอง
-      StrayStatus.sick => const Color(0xFFE2843A), // ส้ม
-      StrayStatus.urgent => const Color(0xFFD9534F), // แดง
+      StrayStatus.normal => const Color(0xFF34A853), // เขียวสบายตาแบบ Google
+      StrayStatus.injured => const Color(0xFFFBBC04), // เหลืองอำพัน
+      StrayStatus.sick => const Color(0xFFFA7B17), // ส้ม
+      StrayStatus.urgent => const Color(0xFFEA4335), // แดงฉุกเฉิน
     };
 
 Color statusColor(StrayStatus s) => pinColor(s);
 
-/// หน้าแผนที่: แสดงวงพื้นที่ความหนาแน่น + หมุดทรงมินิมอลตามดีไซน์
+enum _QuickFilter { all, urgentCare, dog, cat }
+
+/// หน้าแผนที่สไตล์ Google Maps: เต็มจอ สะอาดตา ค้นหาและกรองง่าย พร้อมสลับเลเยอร์ได้
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
 
@@ -32,10 +37,18 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   final _store = AppStore.instance;
   final _map = MapController();
+  final _searchCtrl = TextEditingController();
+
   bool _mapReady = false;
+  bool _locating = false;
   String _query = '';
-  StrayReport? _selected;
+  _QuickFilter _filter = _QuickFilter.all;
+  AppMapStyle _mapStyle = AppMapStyle.friendly;
   bool _showDensityZones = true;
+  bool _showFoundations = true;
+
+  StrayReport? _selectedStray;
+  Foundation? _selectedFoundation;
 
   @override
   void initState() {
@@ -43,9 +56,19 @@ class _MapScreenState extends State<MapScreen> {
     _locate(silent: true);
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _locate({bool silent = false}) async {
+    if (_locating) return;
+    setState(() => _locating = true);
     final loc = await LocationService.current();
     if (!mounted) return;
+    setState(() => _locating = false);
+
     if (loc == null) {
       if (!silent) {
         showSnack(context,
@@ -54,227 +77,641 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
     _store.setUserLocation(loc);
-    if (_mapReady) _map.move(loc, 15);
+    if (_mapReady) _map.move(loc, 15.5);
   }
 
-  List<StrayReport> _visible() {
-    final q = _query.trim();
-    final list = _store.strayByDistance();
+  void _zoomBy(double delta) {
+    if (!_mapReady) return;
+    final next = (_map.camera.zoom + delta).clamp(5.0, 18.5);
+    _map.move(_map.camera.center, next);
+  }
+
+  List<StrayReport> _visibleStrays() {
+    final q = _query.trim().toLowerCase();
+    return _store.strayByDistance().where((s) {
+      final matchesFilter = switch (_filter) {
+        _QuickFilter.all => true,
+        _QuickFilter.urgentCare => s.status == StrayStatus.urgent ||
+            s.status == StrayStatus.injured ||
+            s.status == StrayStatus.sick,
+        _QuickFilter.dog => s.type == AnimalType.dog,
+        _QuickFilter.cat => s.type == AnimalType.cat,
+      };
+      if (!matchesFilter) return false;
+      if (q.isEmpty) return true;
+      return s.title.toLowerCase().contains(q) ||
+          s.symptoms.toLowerCase().contains(q) ||
+          s.status.label.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  List<Foundation> _visibleFoundations() {
+    if (!_showFoundations) return const [];
+    final q = _query.trim().toLowerCase();
+    final list = _store.nearestFoundations();
     if (q.isEmpty) return list;
     return list
-        .where((s) =>
-            s.title.contains(q) ||
-            s.symptoms.contains(q) ||
-            s.status.label.contains(q))
+        .where((f) =>
+            f.name.toLowerCase().contains(q) ||
+            f.address.toLowerCase().contains(q))
         .toList();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      bottom: false,
-      child: ListenableBuilder(
-        listenable: _store,
-        builder: (context, _) {
-          final strays = _visible();
-          final focus = _selected != null && strays.contains(_selected)
-              ? _selected
-              : (strays.isNotEmpty ? strays.first : null);
+  void _focusStray(StrayReport s) {
+    setState(() {
+      _selectedStray = s;
+      _selectedFoundation = null;
+    });
+    if (_mapReady) {
+      final z = _map.camera.zoom < 14.5 ? 15.5 : _map.camera.zoom;
+      _map.move(s.location, z);
+    }
+  }
 
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, kNavBarSpace),
+  void _focusFoundation(Foundation f) {
+    setState(() {
+      _selectedFoundation = f;
+      _selectedStray = null;
+    });
+    if (_mapReady) {
+      final z = _map.camera.zoom < 14.5 ? 15.5 : _map.camera.zoom;
+      _map.move(f.location, z);
+    }
+  }
+
+  void _openMapLayerSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
-                  onChanged: (v) => setState(() => _query = v),
-                  decoration: const InputDecoration(
-                    hintText: 'ค้นหาพื้นที่ใกล้คุณ',
-                    prefixIcon: Icon(Icons.search, color: AppColors.muted),
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDADCE0),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Expanded(child: _buildMap(strays)),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'ประเภทแผนที่และเลเยอร์',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.brown,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close, size: 20),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 12),
-                if (focus != null) _StrayCard(report: focus),
+                Row(
+                  children: [
+                    for (final style in AppMapStyle.values) ...[
+                      Expanded(
+                        child: _MapStyleChoiceTile(
+                          style: style,
+                          selected: _mapStyle == style,
+                          onTap: () {
+                            setState(() => _mapStyle = style);
+                            setSheetState(() {});
+                          },
+                        ),
+                      ),
+                      if (style != AppMapStyle.values.last)
+                        const SizedBox(width: 10),
+                    ],
+                  ],
+                ),
+                const Divider(height: 28, color: Color(0xFFEFECE6)),
+                const Text(
+                  'รายละเอียดบนแผนที่',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.brown,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeTrackColor: _googleBlue.withValues(alpha: 0.45),
+                  activeThumbColor: _googleBlue,
+                  secondary: const Icon(Icons.radar, color: Color(0xFFE5884B)),
+                  title: const Text('วงพื้นที่ความหนาแน่น',
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('แสดงกลุ่มพื้นที่ที่พบสัตว์จรจัดบ่อย',
+                      style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                  value: _showDensityZones,
+                  onChanged: (v) {
+                    setState(() => _showDensityZones = v);
+                    setSheetState(() {});
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeTrackColor: _googleBlue.withValues(alpha: 0.45),
+                  activeThumbColor: _googleBlue,
+                  secondary:
+                      const Icon(Icons.home_work_outlined, color: _googleBlue),
+                  title: const Text('หมุดมูลนิธิที่ได้รับอนุมัติ',
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('แสดงตำแหน่งมูลนิธิช่วยเหลือสัตว์ใกล้คุณ',
+                      style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                  value: _showFoundations,
+                  onChanged: (v) {
+                    setState(() {
+                      _showFoundations = v;
+                      if (!v) _selectedFoundation = null;
+                    });
+                    setSheetState(() {});
+                  },
+                ),
               ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildMap(List<StrayReport> strays) {
-    final zones = _store.computeDensityZones(strays);
+  @override
+  Widget build(BuildContext context) {
+    final topPad = MediaQuery.paddingOf(context).top;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: Stack(
-        children: [
-          FlutterMap(
-            mapController: _map,
-            options: MapOptions(
-              initialCenter: _store.userLocation,
-              initialZoom: 15,
-              backgroundColor: AppColors.mapWater,
-              onMapReady: () => _mapReady = true,
-              onTap: (_, __) => setState(() => _selected = null),
-            ),
-            children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.example.stray_animal_app',
-              ),
+    return ListenableBuilder(
+      listenable: _store,
+      builder: (context, _) {
+        final strays = _visibleStrays();
+        final foundations = _visibleFoundations();
 
-              // 1. วงพื้นที่ความหนาแน่น (คำนวณอัตโนมัติจากตำแหน่งหมุดจริงทุกจุด)
-              if (_showDensityZones)
-                CircleLayer(
-                  circles: [
-                    for (final z in zones)
-                      CircleMarker(
-                        point: z.center,
-                        radius: z.radiusMeters,
-                        useRadiusInMeter: true,
-                        color: switch (z.densityLevel) {
-                          'high' =>
-                            const Color(0xFFE5884B).withValues(alpha: 0.28),
-                          'medium' =>
-                            const Color(0xFFF5D06F).withValues(alpha: 0.30),
-                          _ =>
-                            const Color(0xFF8BC34A).withValues(alpha: 0.24),
-                        },
-                        borderColor: switch (z.densityLevel) {
-                          'high' => const Color(0xFFD67332),
-                          'medium' => const Color(0xFFDDAE27),
-                          _ => const Color(0xFF72A738),
-                        },
-                        borderStrokeWidth: 2.0,
-                      ),
-                  ],
+        final selectedStray =
+            _selectedStray != null && strays.contains(_selectedStray)
+                ? _selectedStray
+                : null;
+        final selectedFoundation = _selectedFoundation != null &&
+                foundations.contains(_selectedFoundation)
+            ? _selectedFoundation
+            : null;
+        final activeStray = selectedFoundation != null
+            ? null
+            : (selectedStray ?? (strays.isNotEmpty ? strays.first : null));
+        final activeStrayIndex =
+            activeStray != null ? strays.indexOf(activeStray) : -1;
+
+        final zones = _store.computeDensityZones(strays);
+
+        return Stack(
+          children: [
+            // 1. แผนที่เต็มจอสไตล์ Google Maps
+            Positioned.fill(
+              child: FlutterMap(
+                mapController: _map,
+                options: MapOptions(
+                  initialCenter: _store.userLocation,
+                  initialZoom: 15,
+                  minZoom: 5,
+                  maxZoom: 19,
+                  backgroundColor: _mapStyle.backgroundColor,
+                  onMapReady: () => _mapReady = true,
+                  onTap: (_, __) => setState(() {
+                    _selectedStray = null;
+                    _selectedFoundation = null;
+                  }),
                 ),
+                children: [
+                  buildAppTileLayer(_mapStyle, context: context),
 
-              // 2. หมุดสัตว์จรจัด (ทรง Outline + จุดกึ่งกลาง)
-              MarkerLayer(
-                markers: [
-                  // หมุดตำแหน่งผู้ใช้ปัจจุบัน (จุดสีฟ้า)
-                  Marker(
-                    point: _store.userLocation,
-                    width: 22,
-                    height: 22,
-                    child: Container(
+                  // วงพื้นที่ความหนาแน่นแบบนุ่มนวล
+                  if (_showDensityZones)
+                    CircleLayer(
+                      circles: [
+                        for (final z in zones)
+                          CircleMarker(
+                            point: z.center,
+                            radius: z.radiusMeters,
+                            useRadiusInMeter: true,
+                            color: switch (z.densityLevel) {
+                              'high' => const Color(0xFFEA4335)
+                                  .withValues(alpha: 0.16),
+                              'medium' => const Color(0xFFFBBC04)
+                                  .withValues(alpha: 0.20),
+                              _ => const Color(0xFF34A853)
+                                  .withValues(alpha: 0.16),
+                            },
+                            borderColor: switch (z.densityLevel) {
+                              'high' => const Color(0xFFEA4335)
+                                  .withValues(alpha: 0.7),
+                              'medium' => const Color(0xFFF29900)
+                                  .withValues(alpha: 0.75),
+                              _ => const Color(0xFF34A853)
+                                  .withValues(alpha: 0.7),
+                            },
+                            borderStrokeWidth: 1.8,
+                          ),
+                      ],
+                    ),
+
+                  // หมุดทั้งหมด (ตำแหน่งฉัน + มูลนิธิ + สัตว์จรจัด)
+                  MarkerLayer(
+                    markers: [
+                      // จุดสีฟ้าพร้อมวงรัศมีแบบ Google Maps
+                      Marker(
+                        point: _store.userLocation,
+                        width: 44,
+                        height: 44,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: _googleBlue.withValues(alpha: 0.18),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            Container(
+                              width: 18,
+                              height: 18,
+                              decoration: BoxDecoration(
+                                color: _googleBlue,
+                                shape: BoxShape.circle,
+                                border:
+                                    Border.all(color: Colors.white, width: 3),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Colors.black26,
+                                    blurRadius: 6,
+                                    offset: Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // หมุดมูลนิธิใกล้เคียง
+                      for (final f in foundations)
+                        Marker(
+                          point: f.location,
+                          width: selectedFoundation == f ? 46 : 36,
+                          height: selectedFoundation == f ? 46 : 36,
+                          alignment: Alignment.topCenter,
+                          child: _GooglePlacePin(
+                            color: _googleBlue,
+                            icon: Icons.home_work_rounded,
+                            isSelected: selectedFoundation == f,
+                            onTap: () => _focusFoundation(f),
+                          ),
+                        ),
+
+                      // หมุดสัตว์จรจัดสไตล์ Google Maps Pin
+                      for (final s in strays)
+                        Marker(
+                          point: s.location,
+                          width: activeStray == s ? 46 : 36,
+                          height: activeStray == s ? 46 : 36,
+                          alignment: Alignment.topCenter,
+                          child: _GooglePlacePin(
+                            color: pinColor(s.status),
+                            icon: Icons.pets_rounded,
+                            isSelected: activeStray == s,
+                            onTap: () => _focusStray(s),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            // 2. Floating Search Bar + Quick Category Chips ด้านบน (สไตล์ Google Maps)
+            Positioned(
+              top: topPad + 10,
+              left: 14,
+              right: 14,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildFloatingSearchBar(strays.length),
+                  const SizedBox(height: 10),
+                  _buildFilterChipsRow(),
+                ],
+              ),
+            ),
+
+            // 3. ปุ่มเปลี่ยนเลเยอร์แผนที่ด้านขวาบน (ใต้ชิปกรอง เหมือน Google Maps)
+            Positioned(
+              top: topPad + 124,
+              right: 14,
+              child: _MapCircleButton(
+                tooltip: 'เปลี่ยนรูปแบบแผนที่และเลเยอร์',
+                icon: Icons.layers_outlined,
+                badgeDot: _mapStyle != AppMapStyle.friendly,
+                onTap: _openMapLayerSheet,
+              ),
+            ),
+
+            // 4. ปุ่มเครื่องมือด้านขวา (ซูม +/- และ ปุ่มตำแหน่งฉัน) เหนือการ์ดล่าง
+            Positioned(
+              right: 14,
+              bottom: (activeStray != null || selectedFoundation != null)
+                  ? kNavBarSpace + 126
+                  : kNavBarSpace + 18,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // ปุ่มซูม +/- รวมแท่งกลมสีขาว
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(24),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.14),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(24)),
+                          onTap: () => _zoomBy(1.0),
+                          child: const SizedBox(
+                            width: 44,
+                            height: 40,
+                            child: Icon(Icons.add,
+                                size: 22, color: Color(0xFF3C4043)),
+                          ),
+                        ),
+                        const SizedBox(
+                          width: 24,
+                          child: Divider(height: 1, color: Color(0xFFE8EAED)),
+                        ),
+                        InkWell(
+                          borderRadius: const BorderRadius.vertical(
+                              bottom: Radius.circular(24)),
+                          onTap: () => _zoomBy(-1.0),
+                          child: const SizedBox(
+                            width: 44,
+                            height: 40,
+                            child: Icon(Icons.remove,
+                                size: 22, color: Color(0xFF3C4043)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _MapCircleButton(
+                    tooltip: 'ตำแหน่งปัจจุบันของฉัน',
+                    icon: Icons.my_location,
+                    iconColor: _store.hasRealLocation
+                        ? _googleBlue
+                        : const Color(0xFF3C4043),
+                    loading: _locating,
+                    onTap: () => _locate(silent: false),
+                  ),
+                ],
+              ),
+            ),
+
+            // 5. แถบ Legend ความหนาแน่นแบบ Compact + ป้ายเครดิตแผนที่ (ซ้ายล่างเหนือการ์ด)
+            Positioned(
+              left: 14,
+              bottom: (activeStray != null || selectedFoundation != null)
+                  ? kNavBarSpace + 126
+                  : kNavBarSpace + 18,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_showDensityZones)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2196F3),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 3),
-                        boxShadow: const [
-                          BoxShadow(color: Colors.black26, blurRadius: 4)
+                        color: Colors.white.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.10),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _legendDot(const Color(0xFFEA4335), 'มาก'),
+                          const SizedBox(width: 8),
+                          _legendDot(const Color(0xFFFBBC04), 'กลาง'),
+                          const SizedBox(width: 8),
+                          _legendDot(const Color(0xFF34A853), 'น้อย'),
                         ],
                       ),
                     ),
-                  ),
-
-                  // หมุดสัตว์จรจัด
-                  for (final s in strays)
-                    Marker(
-                      point: s.location,
-                      width: 38,
-                      height: 38,
-                      alignment: Alignment.topCenter,
-                      child: OutlineMapPin(
-                        color: pinColor(s.status),
-                        isSelected: _selected == s,
-                        onTap: () {
-                          setState(() => _selected = s);
-                          if (_mapReady) {
-                            _map.move(s.location, _map.camera.zoom);
-                          }
-                        },
-                      ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(8),
                     ),
+                    child: Text(
+                      _mapStyle.attribution,
+                      style:
+                          const TextStyle(fontSize: 9.5, color: AppColors.muted),
+                    ),
+                  ),
                 ],
               ),
-            ],
-          ),
+            ),
 
-          // แถบคำอธิบายสีความหนาแน่น (Legend) แบบ Responsive ไม่ล้นจอ
-          Positioned(
-            left: 10,
-            right: 10,
-            top: 10,
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: const [
-                    BoxShadow(
-                        color: Colors.black12,
-                        blurRadius: 4,
-                        offset: Offset(0, 2))
-                  ],
+            // 6. การ์ดสรุปสถานที่ด้านล่างแบบ Google Maps Place Card (เหนือ PillNavBar)
+            if (selectedFoundation != null)
+              Positioned(
+                left: 14,
+                right: 14,
+                bottom: kNavBarSpace,
+                child: _FoundationPreviewCard(
+                  foundation: selectedFoundation,
+                  onClose: () => setState(() => _selectedFoundation = null),
                 ),
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 4,
-                  children: [
-                    _legendDot(const Color(0xFFE5884B), 'หนาแน่นสูง'),
-                    _legendDot(const Color(0xFFF5D06F), 'ปานกลาง'),
-                    _legendDot(const Color(0xFF8BC34A), 'น้อย'),
-                  ],
+              )
+            else if (activeStray != null)
+              Positioned(
+                left: 14,
+                right: 14,
+                bottom: kNavBarSpace,
+                child: _StrayCard(
+                  report: activeStray,
+                  currentIndex: activeStrayIndex,
+                  totalCount: strays.length,
+                  onPrev: strays.length > 1
+                      ? () {
+                          final prev = (activeStrayIndex - 1 + strays.length) %
+                              strays.length;
+                          _focusStray(strays[prev]);
+                        }
+                      : null,
+                  onNext: strays.length > 1
+                      ? () {
+                          final next = (activeStrayIndex + 1) % strays.length;
+                          _focusStray(strays[next]);
+                        }
+                      : null,
                 ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildFloatingSearchBar(int visibleCount) {
+    return Container(
+      height: 50,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 14,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 14),
+          const Icon(Icons.search, color: Color(0xFF5F6368), size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: _searchCtrl,
+              onChanged: (v) => setState(() => _query = v),
+              style: const TextStyle(fontSize: 14, color: AppColors.brown),
+              decoration: const InputDecoration(
+                hintText: 'ค้นหาสัตว์จรจัด อาการ หรือมูลนิธิ...',
+                hintStyle: TextStyle(color: Color(0xFF70757A), fontSize: 14),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                filled: false,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
               ),
             ),
           ),
-
-          // ป้ายอ้างอิงแผนที่ OpenStreetMap ด้านซ้ายล่าง
-          Positioned(
-            left: 10,
-            bottom: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          if (_query.isNotEmpty)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 18, color: Color(0xFF5F6368)),
+              onPressed: () {
+                _searchCtrl.clear();
+                setState(() => _query = '');
+              },
+            )
+          else
+            Container(
+              margin: const EdgeInsets.only(right: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(8),
+                color: const Color(0xFFE8F0FE),
+                borderRadius: BorderRadius.circular(14),
               ),
-              child: const Text(
-                '© OpenStreetMap',
-                style: TextStyle(fontSize: 10, color: AppColors.muted),
+              child: Text(
+                '$visibleCount เคส',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: _googleBlue,
+                ),
               ),
             ),
-          ),
+        ],
+      ),
+    );
+  }
 
-          // ปุ่มเครื่องมือด้านขวาล่าง: สลับวงพื้นที่ & ปักตำแหน่งฉัน
-          Positioned(
-            right: 10,
-            bottom: 10,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'toggle_density',
-                  backgroundColor: _showDensityZones
-                      ? const Color(0xFFBED37F)
-                      : Colors.white,
-                  foregroundColor: AppColors.brown,
-                  tooltip: 'เปิด/ปิด วงพื้นที่ความหนาแน่น',
-                  onPressed: () =>
-                      setState(() => _showDensityZones = !_showDensityZones),
-                  child: const Icon(Icons.layers_outlined),
-                ),
-                const SizedBox(height: 8),
-                FloatingActionButton.small(
-                  heroTag: 'locate',
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppColors.brown,
-                  tooltip: 'ระบุตำแหน่งพิกัดของฉัน',
-                  onPressed: () => _locate(silent: false),
-                  child: const Icon(Icons.my_location),
-                ),
-              ],
-            ),
+  Widget _buildFilterChipsRow() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: Row(
+        children: [
+          _FloatingFilterPill(
+            icon: Icons.pets_rounded,
+            label: 'ทั้งหมด',
+            selected: _filter == _QuickFilter.all,
+            onTap: () => setState(() => _filter = _QuickFilter.all),
+          ),
+          const SizedBox(width: 8),
+          _FloatingFilterPill(
+            icon: Icons.medical_services_outlined,
+            iconColor: const Color(0xFFEA4335),
+            label: 'บาดเจ็บ/ฉุกเฉิน',
+            selected: _filter == _QuickFilter.urgentCare,
+            onTap: () => setState(() => _filter = _QuickFilter.urgentCare),
+          ),
+          const SizedBox(width: 8),
+          _FloatingFilterPill(
+            icon: Icons.pets_outlined,
+            iconColor: const Color(0xFF34A853),
+            label: 'สุนัข',
+            selected: _filter == _QuickFilter.dog,
+            onTap: () => setState(() => _filter = _QuickFilter.dog),
+          ),
+          const SizedBox(width: 8),
+          _FloatingFilterPill(
+            icon: Icons.favorite_outline,
+            iconColor: const Color(0xFFFA7B17),
+            label: 'แมว',
+            selected: _filter == _QuickFilter.cat,
+            onTap: () => setState(() => _filter = _QuickFilter.cat),
+          ),
+          const SizedBox(width: 8),
+          _FloatingFilterPill(
+            icon: Icons.home_work_outlined,
+            iconColor: _googleBlue,
+            label: 'มูลนิธิ',
+            selected: _showFoundations,
+            onTap: () => setState(() {
+              _showFoundations = !_showFoundations;
+              if (!_showFoundations) _selectedFoundation = null;
+            }),
           ),
         ],
       ),
@@ -286,52 +723,253 @@ class _MapScreenState extends State<MapScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 9,
-          height: 9,
+          width: 8,
+          height: 8,
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 4),
-        Text(text,
-            style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: AppColors.brown)),
+        Text(
+          text,
+          style: const TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.brown,
+          ),
+        ),
       ],
     );
   }
 }
 
-/// หมุดแบบ Outline ตามรูปที่ 3 (หัวมน มีรูวงกลมตรงกลาง)
-class OutlineMapPin extends StatelessWidget {
-  const OutlineMapPin({
-    super.key,
-    required this.color,
-    this.isSelected = false,
-    this.onTap,
+class _FloatingFilterPill extends StatelessWidget {
+  const _FloatingFilterPill({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.iconColor,
   });
 
-  final Color color;
-  final bool isSelected;
-  final VoidCallback? onTap;
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
-    final size = isSelected ? 38.0 : 30.0;
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: CustomPaint(
-          painter: _OutlinePinPainter(color: color, isSelected: isSelected),
+    return Material(
+      color: selected ? _googleBlue : Colors.white,
+      elevation: 3,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected
+                    ? Colors.white
+                    : (iconColor ?? const Color(0xFF5F6368)),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? Colors.white : const Color(0xFF3C4043),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _OutlinePinPainter extends CustomPainter {
-  _OutlinePinPainter({required this.color, required this.isSelected});
+class _MapCircleButton extends StatelessWidget {
+  const _MapCircleButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onTap,
+    this.iconColor = const Color(0xFF3C4043),
+    this.loading = false,
+    this.badgeDot = false,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+  final Color iconColor;
+  final bool loading;
+  final bool badgeDot;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Material(
+            color: Colors.white,
+            elevation: 4,
+            shadowColor: Colors.black26,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: loading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: _googleBlue,
+                          ),
+                        )
+                      : Icon(icon, size: 22, color: iconColor),
+                ),
+              ),
+            ),
+          ),
+          if (badgeDot)
+            Positioned(
+              right: 2,
+              top: 2,
+              child: Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: _googleBlue,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MapStyleChoiceTile extends StatelessWidget {
+  const _MapStyleChoiceTile({
+    required this.style,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppMapStyle style;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Column(
+        children: [
+          Container(
+            height: 62,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: style.previewColor,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? _googleBlue : const Color(0xFFDADCE0),
+                width: selected ? 2.5 : 1.2,
+              ),
+            ),
+            child: Icon(
+              style.icon,
+              size: 28,
+              color: style == AppMapStyle.satellite
+                  ? Colors.white
+                  : (selected ? _googleBlue : AppColors.brown),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            style.label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? _googleBlue : AppColors.brown,
+            ),
+          ),
+          Text(
+            style.subtitle,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// หมุดทรงหยดน้ำสไตล์ Google Maps พร้อมขอบขาวและไอคอนตรงกลาง
+class _GooglePlacePin extends StatelessWidget {
+  const _GooglePlacePin({
+    required this.color,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  final Color color;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = isSelected ? 46.0 : 36.0;
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            CustomPaint(
+              size: Size(size, size),
+              painter: _GooglePinPainter(color: color, isSelected: isSelected),
+            ),
+            Padding(
+              padding: EdgeInsets.only(top: size * 0.16),
+              child: Icon(
+                icon,
+                size: isSelected ? 19 : 15,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GooglePinPainter extends CustomPainter {
+  _GooglePinPainter({required this.color, required this.isSelected});
   final Color color;
   final bool isSelected;
 
@@ -340,95 +978,312 @@ class _OutlinePinPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // รูปร่างหมุดหยดน้ำ (Teardrop)
-    final path = Path();
-    path.moveTo(w / 2, h);
-    path.cubicTo(w * 0.12, h * 0.6, 0, h * 0.38, 0, h * 0.32);
-    path.arcToPoint(
-      Offset(w, h * 0.32),
-      radius: Radius.circular(w / 2),
-      clockwise: true,
+    final path = Path()
+      ..moveTo(w / 2, h)
+      ..cubicTo(w * 0.12, h * 0.62, w * 0.06, h * 0.44, w * 0.06, h * 0.34)
+      ..arcToPoint(
+        Offset(w * 0.94, h * 0.34),
+        radius: Radius.circular(w * 0.44),
+        clockwise: true,
+      )
+      ..cubicTo(w * 0.94, h * 0.44, w * 0.88, h * 0.62, w / 2, h)
+      ..close();
+
+    canvas.drawShadow(
+      path,
+      Colors.black.withValues(alpha: isSelected ? 0.45 : 0.3),
+      isSelected ? 6 : 3.5,
+      true,
     );
-    path.cubicTo(w, h * 0.38, w * 0.88, h * 0.6, w / 2, h);
-    path.close();
 
-    if (isSelected) {
-      canvas.drawShadow(path, Colors.black45, 5, true);
-    }
-
-    // พื้นหลังสีขาวเพื่อไม่ให้เส้นถนนด้านล่างทะลุ
     final fillPaint = Paint()
-      ..color = Colors.white
+      ..color = color
       ..style = PaintingStyle.fill;
     canvas.drawPath(path, fillPaint);
 
-    // เส้นขอบหมุด
-    final strokePaint = Paint()
-      ..color = color
+    final borderPaint = Paint()
+      ..color = Colors.white
       ..style = PaintingStyle.stroke
-      ..strokeWidth = isSelected ? 3.0 : 2.2;
-    canvas.drawPath(path, strokePaint);
-
-    // จุดวงกลมตรงกลางตามแบบรูปที่ 3
-    final dotPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(Offset(w / 2, h * 0.32), w * 0.16, dotPaint);
+      ..strokeWidth = isSelected ? 2.8 : 2.0;
+    canvas.drawPath(path, borderPaint);
   }
 
   @override
-  bool shouldRepaint(covariant _OutlinePinPainter oldDelegate) =>
+  bool shouldRepaint(covariant _GooglePinPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.isSelected != isSelected;
 }
 
 class _StrayCard extends StatelessWidget {
-  const _StrayCard({required this.report});
+  const _StrayCard({
+    required this.report,
+    required this.currentIndex,
+    required this.totalCount,
+    this.onPrev,
+    this.onNext,
+  });
+
   final StrayReport report;
+  final int currentIndex;
+  final int totalCount;
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
 
   @override
   Widget build(BuildContext context) {
     final dist = AppStore.instance.distanceTo(report.location);
-    return AppCard(
-      onTap: () => showStrayDetail(context, report),
-      child: Row(
-        children: [
-          PhotoBox(
-              bytes: report.image,
-              imageUrl: report.imageUrl,
-              width: 52,
-              height: 52),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final badgeCol = pinColor(report.status);
+
+    return Material(
+      color: Colors.white,
+      elevation: 6,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => showStrayDetail(context, report),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  PhotoBox(
+                    bytes: report.image,
+                    imageUrl: report.imageUrl,
+                    width: 56,
+                    height: 56,
+                    radius: 14,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                report.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14.5,
+                                  color: AppColors.brown,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: badgeCol.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                report.status.label,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: badgeCol,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'ห่าง ${formatDistance(dist)} · ${timeAgo(report.reportedAt)}',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  if (totalCount > 1) ...[
+                    _MiniIconBtn(icon: Icons.chevron_left, onTap: onPrev),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        '${currentIndex + 1}/$totalCount',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                    _MiniIconBtn(icon: Icons.chevron_right, onTap: onNext),
+                  ],
+                  const Spacer(),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      foregroundColor: AppColors.brown,
+                      side: const BorderSide(color: Color(0xFFDADCE0)),
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: () => showStrayDetail(context, report),
+                    child: const Text('ดูเคส',
+                        style: TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      backgroundColor: _googleBlue,
+                      foregroundColor: Colors.white,
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: () => MapLauncher.showNavigationSheet(
+                      context,
+                      title: report.title,
+                      location: report.location,
+                    ),
+                    icon: const Icon(Icons.directions, size: 16),
+                    label: const Text('นำทาง',
+                        style: TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FoundationPreviewCard extends StatelessWidget {
+  const _FoundationPreviewCard({
+    required this.foundation,
+    required this.onClose,
+  });
+
+  final Foundation foundation;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final dist = AppStore.instance.distanceTo(foundation.location);
+    return Material(
+      color: Colors.white,
+      elevation: 6,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
               children: [
-                Text(report.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text(
-                  'ห่างจากคุณ ${formatDistance(dist)} · ${timeAgo(report.reportedAt)}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F0FE),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.home_work_rounded,
+                      color: _googleBlue, size: 26),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        foundation.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14.5,
+                          color: AppColors.brown,
+                        ),
+                      ),
+                      Text(
+                        '${formatDistance(dist)} · ${foundation.address}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close, size: 18),
                 ),
               ],
             ),
-          ),
-          IconButton(
-            tooltip: 'นำทางไปยังจุดนี้',
-            onPressed: () => MapLauncher.showNavigationSheet(
-              context,
-              title: report.title,
-              location: report.location,
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Text(
+                  foundation.email,
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+                const Spacer(),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    backgroundColor: _googleBlue,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: () => MapLauncher.showNavigationSheet(
+                    context,
+                    title: foundation.name,
+                    location: foundation.location,
+                  ),
+                  icon: const Icon(Icons.directions, size: 16),
+                  label: const Text('นำทางไปมูลนิธิ',
+                      style: TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ),
+              ],
             ),
-            icon: const Icon(Icons.directions_outlined, color: AppColors.brown),
-          ),
-          TextButton(
-            onPressed: () => showStrayDetail(context, report),
-            child: const Text('ดูเคส',
-                style: TextStyle(
-                    color: AppColors.berry, fontWeight: FontWeight.w600)),
-          ),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniIconBtn extends StatelessWidget {
+  const _MiniIconBtn({required this.icon, this.onTap});
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Container(
+        width: 30,
+        height: 30,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F3F4),
+          borderRadius: BorderRadius.circular(15),
+        ),
+        child: Icon(icon, size: 18, color: const Color(0xFF3C4043)),
       ),
     );
   }
@@ -439,8 +1294,9 @@ void showStrayDetail(BuildContext context, StrayReport r) {
   final nearest = store.nearestFoundations();
   final nearestFoundation = nearest.isEmpty
       ? null
-      : (nearest..sort((a, b) => distanceBetween(a.location, r.location)
-              .compareTo(distanceBetween(b.location, r.location))))
+      : (nearest
+            ..sort((a, b) => distanceBetween(a.location, r.location)
+                .compareTo(distanceBetween(b.location, r.location))))
           .first;
 
   showModalBottomSheet(
@@ -470,7 +1326,7 @@ void showStrayDetail(BuildContext context, StrayReport r) {
             Wrap(spacing: 6, runSpacing: 6, children: [
               TagChip(r.type.label),
               TagChip(r.status.label,
-                  color: pinColor(r.status).withValues(alpha: 0.5)),
+                  color: pinColor(r.status).withValues(alpha: 0.35)),
               TagChip('ห่าง ${formatDistance(store.distanceTo(r.location))}'),
             ]),
             if (r.symptoms.isNotEmpty) ...[
@@ -483,8 +1339,8 @@ void showStrayDetail(BuildContext context, StrayReport r) {
             const SizedBox(height: 14),
             FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFBED37F),
-                foregroundColor: AppColors.brown,
+                backgroundColor: _googleBlue,
+                foregroundColor: Colors.white,
               ),
               onPressed: () => MapLauncher.showNavigationSheet(
                 ctx,
@@ -500,14 +1356,15 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                   style: TextStyle(fontWeight: FontWeight.w600)),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.home_work_outlined),
+                leading: const Icon(Icons.home_work_outlined,
+                    color: _googleBlue),
                 title: Text(nearestFoundation.name),
                 subtitle: Text(
                     '${formatDistance(distanceBetween(nearestFoundation.location, r.location))} · ${nearestFoundation.email}'),
                 trailing: IconButton(
                   tooltip: 'นำทางไปมูลนิธิ',
                   icon: const Icon(Icons.directions_outlined,
-                      color: AppColors.berry),
+                      color: _googleBlue),
                   onPressed: () => MapLauncher.showNavigationSheet(
                     ctx,
                     title: nearestFoundation.name,
