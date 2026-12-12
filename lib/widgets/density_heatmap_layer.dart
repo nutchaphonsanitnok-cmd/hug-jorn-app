@@ -21,10 +21,10 @@ const List<Color> kDensityGradientColors = [
 ];
 
 /// แปลงค่าความหนาแน่นที่ normalize แล้ว [t] (0.0 – 1.0) เป็นสีพร้อมค่าความโปร่งใส
-/// ปรับช่วงสีให้พื้นที่สีแดงจำกัดเฉพาะแกนกลางที่หนาแน่นสูงมากจริง ๆ เพื่อให้อ่านแผนที่ง่ายเมื่อซูมใกล้
+/// โทนสีสดชัด ไล่จากเขียว -> เขียวมะนาว -> เหลือง -> ส้ม -> แดง โดยเน้นจุดรวมกลุ่มหนาแน่นให้เห็นชัด
 Color densityColorFor(double t) {
   final clamped = t.clamp(0.0, 1.0);
-  const stops = [0.0, 0.28, 0.54, 0.76, 0.90, 1.0];
+  const stops = [0.0, 0.22, 0.44, 0.64, 0.78, 0.94];
 
   Color base = kDensityGradientColors.last;
   for (var i = 0; i < stops.length - 1; i++) {
@@ -39,8 +39,8 @@ Color densityColorFor(double t) {
     }
   }
 
-  // รักษาความโปร่งใสให้อ่านถนนและชื่อสถานที่ชัดเจนแม้ในจุดที่หนาแน่นสูง
-  final alpha = 0.15 + clamped * 0.27;
+  // เพิ่มความสดชัดของโทนสี (0.24 ในพื้นที่ทั่วไป ไล่ขึ้นถึง 0.56 ตรงจุดแดงหนาแน่น)
+  final alpha = 0.24 + clamped * 0.32;
   return base.withValues(alpha: alpha);
 }
 
@@ -63,14 +63,14 @@ class ContinuousDensityHeatmapLayer extends StatelessWidget {
       for (final r in reports) camera.latLngToScreenOffset(r.location),
     ];
 
-    // คำนวณสัดส่วนพิกเซลต่อเมตร ณ ระดับซูมปัจจุบัน เพื่อกำหนดรัศมี Kernel ที่ละเอียดกระชับ (~120 ม.)
+    // คำนวณสัดส่วนพิกเซลต่อเมตร ณ ระดับซูมปัจจุบัน เพื่อกำหนดรัศมี Kernel สมดุล (~180 ม.)
     final c = camera.center;
     final p0 = camera.latLngToScreenOffset(c);
     final pNorth = camera.latLngToScreenOffset(
       LatLng(c.latitude + 0.0045, c.longitude), // ~500 เมตร
     );
     final pixelsPer500m = (pNorth - p0).distance;
-    final sigmaPx = (pixelsPer500m * 0.24).clamp(18.0, 56.0);
+    final sigmaPx = (pixelsPer500m * 0.36).clamp(24.0, 78.0);
 
     return IgnorePointer(
       child: RepaintBoundary(
@@ -162,8 +162,8 @@ class _ContinuousHeatmapPainter extends CustomPainter {
           }
         }
 
-        // โค้งปรับระดับแบบกระชับ: 0 ตัว=เขียว, 1 ตัว=เขียวมะนาว, 2-3 ตัว=เหลือง-ส้ม, เฉพาะแกนกลางหนาแน่นสูง=แดง
-        final t = (1.0 - math.exp(-density * 0.42)).clamp(0.0, 1.0);
+        // โค้งปรับระดับให้สีชัดและเห็นแกนสีแดงเด่นในจุดที่มีสัตว์รวมกลุ่ม 3+ ตัวขึ้นไป
+        final t = (1.0 - math.exp(-density * 0.58)).clamp(0.0, 1.0);
         colors[vi] = densityColorFor(t).toARGB32();
         vi++;
       }
