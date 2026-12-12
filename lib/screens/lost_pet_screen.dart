@@ -35,12 +35,12 @@ class _LostPetScreenState extends State<LostPetScreen> {
   final _store = AppStore.instance;
   final _signatureCache = <String, ImageSignature?>{};
 
-  int _searchMode = 0; // 0 = คุณลักษณะ (Overlap + AND/OR/NOT), 1 = จากภาพ
+  int _searchMode = 0; // 0 = ค้นหาจากลักษณะ, 1 = ค้นหาจากภาพ
   Uint8List? _queryImage;
   bool _searching = false;
   List<_Match>? _results;
 
-  // Faceted / Rule-Based Filter + Overlap Query State (สไลด์หน้า 9–10)
+  // เงื่อนไขค้นหาจากลักษณะของสัตว์
   AnimalType? _qType;
   String _qSex = '';
   String _qBodySize = '';
@@ -48,9 +48,6 @@ class _LostPetScreenState extends State<LostPetScreen> {
   String _qPattern = '';
   String _qEarType = '';
   String _qTailType = '';
-  FilterLogicMode _logicMode = FilterLogicMode.and;
-  final Set<AnimalType> _notTypes = {};
-  final Set<String> _notColors = {};
 
   Future<ImageSignature?> _signatureOf(LostPet p) async {
     if (_signatureCache.containsKey(p.id)) return _signatureCache[p.id];
@@ -113,14 +110,11 @@ class _LostPetScreenState extends State<LostPetScreen> {
       bodySize: _qBodySize,
       coatColors: _qCoatColor.isNotEmpty ? {_qCoatColor} : const {},
       pattern: _qPattern,
-      excludedTypes: _notTypes,
-      excludedColors: _notColors,
-      logicMode: _logicMode,
       allowIncompleteData: true,
     );
 
-    if (!queryAttrs.hasAnyAttribute && filter.isEmpty) {
-      showSnack(context, 'กรุณาเลือกคุณลักษณะอย่างน้อย 1 ข้อเพื่อค้นหาและจัดอันดับ');
+    if (!queryAttrs.hasAnyAttribute) {
+      showSnack(context, 'กรุณาเลือกลักษณะอย่างน้อย 1 ข้อเพื่อค้นหา');
       return;
     }
 
@@ -129,17 +123,13 @@ class _LostPetScreenState extends State<LostPetScreen> {
       final candidate = AnimalAttributes.fromLostPet(p);
       if (!filter.matches(candidate)) continue;
 
-      if (queryAttrs.hasAnyAttribute) {
-        final overlap =
-            AttributeMatchingService.compareOverlap(queryAttrs, candidate);
-        final detail = overlap.comparedCount > 0
-            ? 'ตรง ${overlap.matchedCount}/${overlap.comparedCount} คุณลักษณะ'
-                '${overlap.matchedLabels.isNotEmpty ? ' (${overlap.matchedLabels.take(3).join(', ')})' : ''}'
-            : 'ข้อมูลคุณลักษณะไม่ครบถ้วน (แสดงตามเงื่อนไขผ่อนปรน)';
-        matches.add(_Match(p, overlap.score, detail: detail));
-      } else {
-        matches.add(_Match(p, 1.0, detail: 'ผ่านเงื่อนไขกรอง NOT'));
-      }
+      final overlap =
+          AttributeMatchingService.compareOverlap(queryAttrs, candidate);
+      final detail = overlap.comparedCount > 0
+          ? 'ตรง ${overlap.matchedCount}/${overlap.comparedCount} ลักษณะ'
+              '${overlap.matchedLabels.isNotEmpty ? ' (${overlap.matchedLabels.take(3).join(', ')})' : ''}'
+          : 'ข้อมูลลักษณะยังไม่ครบถ้วน';
+      matches.add(_Match(p, overlap.score, detail: detail));
     }
 
     matches.sort((a, b) => b.score.compareTo(a.score));
@@ -155,9 +145,6 @@ class _LostPetScreenState extends State<LostPetScreen> {
       _qPattern = '';
       _qEarType = '';
       _qTailType = '';
-      _logicMode = FilterLogicMode.and;
-      _notTypes.clear();
-      _notColors.clear();
       _results = null;
     });
   }
@@ -183,7 +170,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
             children: [
               const ScreenHeader(
                 title: 'ตามหาสัตว์หาย',
-                subtitle: 'ค้นหาด้วยคุณลักษณะ (Overlap / AND-OR-NOT) หรือจากภาพ',
+                subtitle: 'ค้นหาจากลักษณะเด่นของน้อง หรือค้นหาด้วยรูปภาพ',
               ),
               const SizedBox(height: 12),
 
@@ -207,7 +194,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
                     ButtonSegment(
                       value: 0,
                       icon: Icon(Icons.tune, size: 18),
-                      label: Text('คุณลักษณะ (Overlap)'),
+                      label: Text('ค้นหาจากลักษณะ'),
                     ),
                     ButtonSegment(
                       value: 1,
@@ -317,13 +304,13 @@ class _LostPetScreenState extends State<LostPetScreen> {
             children: [
               const Expanded(
                 child: Text(
-                  'กรองหลายมิติ & วัดความคล้าย (Overlap 1/0)',
+                  'เลือกลักษณะของน้องที่ตามหา',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                 ),
               ),
               TextButton(
                 onPressed: _resetAttributeSearch,
-                child: const Text('รีเซ็ต', style: TextStyle(fontSize: 12)),
+                child: const Text('ล้างค่า', style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -337,10 +324,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
                 ChoiceChip(
                   label: Text(t.label, style: const TextStyle(fontSize: 12)),
                   selected: _qType == t,
-                  onSelected: (v) => setState(() {
-                    _qType = v ? t : null;
-                    if (v) _notTypes.remove(t);
-                  }),
+                  onSelected: (v) => setState(() => _qType = v ? t : null),
                 ),
             ],
           ),
@@ -378,10 +362,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
                 ChoiceChip(
                   label: Text(c, style: const TextStyle(fontSize: 11.5)),
                   selected: _qCoatColor == c,
-                  onSelected: (v) => setState(() {
-                    _qCoatColor = v ? c : '';
-                    if (v) _notColors.remove(c);
-                  }),
+                  onSelected: (v) => setState(() => _qCoatColor = v ? c : ''),
                 ),
             ],
           ),
@@ -389,10 +370,16 @@ class _LostPetScreenState extends State<LostPetScreen> {
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: const Text(
-              'ตัวเลือกขั้นสูง: ลวดลาย / หู / หาง & กฎ AND / OR / NOT',
+              'ลักษณะเพิ่มเติม (ลวดลาย / หู / หาง)',
               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
             ),
             children: [
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text('ลวดลาย',
+                    style: TextStyle(fontSize: 12, color: AppColors.muted)),
+              ),
+              const SizedBox(height: 6),
               Align(
                 alignment: Alignment.centerLeft,
                 child: Wrap(
@@ -406,50 +393,13 @@ class _LostPetScreenState extends State<LostPetScreen> {
                         onSelected: (v) =>
                             setState(() => _qPattern = v ? p : ''),
                       ),
-                    for (final e in AnimalIdentityOptions.earTypes)
-                      ChoiceChip(
-                        label: Text(e, style: const TextStyle(fontSize: 11.5)),
-                        selected: _qEarType == e,
-                        onSelected: (v) =>
-                            setState(() => _qEarType = v ? e : ''),
-                      ),
-                    for (final t in AnimalIdentityOptions.tailTypes)
-                      ChoiceChip(
-                        label: Text(t, style: const TextStyle(fontSize: 11.5)),
-                        selected: _qTailType == t,
-                        onSelected: (v) =>
-                            setState(() => _qTailType = v ? t : ''),
-                      ),
                   ],
                 ),
               ),
               const SizedBox(height: 10),
               const Align(
                 alignment: Alignment.centerLeft,
-                child: Text('ตรรกะการกรอง (Rule-Based: AND / OR)',
-                    style: TextStyle(fontSize: 12, color: AppColors.muted)),
-              ),
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final mode in FilterLogicMode.values)
-                      ChoiceChip(
-                        label: Text(mode.label,
-                            style: const TextStyle(fontSize: 11.5)),
-                        selected: _logicMode == mode,
-                        selectedColor: AppColors.yellow,
-                        onSelected: (_) => setState(() => _logicMode = mode),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text('เงื่อนไข NOT (ตัดข้อมูลที่ไม่ต้องการออก)',
+                child: Text('ลักษณะหู',
                     style: TextStyle(fontSize: 12, color: AppColors.muted)),
               ),
               const SizedBox(height: 6),
@@ -459,20 +409,35 @@ class _LostPetScreenState extends State<LostPetScreen> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final t in AnimalType.values)
-                      FilterChip(
-                        label: Text('ไม่ใช่${t.label}',
-                            style: const TextStyle(fontSize: 11.5)),
-                        selected: _notTypes.contains(t),
-                        selectedColor: const Color(0xFFFFDAD6),
-                        onSelected: (v) => setState(() {
-                          if (v) {
-                            _notTypes.add(t);
-                            if (_qType == t) _qType = null;
-                          } else {
-                            _notTypes.remove(t);
-                          }
-                        }),
+                    for (final e in AnimalIdentityOptions.earTypes)
+                      ChoiceChip(
+                        label: Text(e, style: const TextStyle(fontSize: 11.5)),
+                        selected: _qEarType == e,
+                        onSelected: (v) =>
+                            setState(() => _qEarType = v ? e : ''),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text('ลักษณะหาง',
+                    style: TextStyle(fontSize: 12, color: AppColors.muted)),
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final t in AnimalIdentityOptions.tailTypes)
+                      ChoiceChip(
+                        label: Text(t, style: const TextStyle(fontSize: 11.5)),
+                        selected: _qTailType == t,
+                        onSelected: (v) =>
+                            setState(() => _qTailType = v ? t : ''),
                       ),
                   ],
                 ),
@@ -484,7 +449,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
           FilledButton.icon(
             onPressed: _searchByAttributes,
             icon: const Icon(Icons.search),
-            label: const Text('ค้นหาและจัดอันดับความคล้ายคลึง'),
+            label: const Text('ค้นหาน้องที่คล้ายกัน'),
           ),
         ],
       ),

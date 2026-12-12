@@ -20,37 +20,46 @@ const List<Color> kDensityGradientColors = [
   Color(0xFF7F0000), // หนาแน่นสูงมาก (แดงเลือดหมูเข้ม)
 ];
 
-/// แปลงค่าความหนาแน่นที่ normalize แล้ว [t] (0.0 – 1.0) เป็นสีพร้อมค่าความโปร่งใสสไตล์เรดาร์
-/// พื้นที่ไม่มีสัตว์จะใสเห็นแผนที่ชัด แล้วไล่ขอบคมชัดจาก เขียว -> เหลือง -> ส้ม -> แดง -> แดงเลือดหมู
-Color densityColorFor(double t) {
-  final clamped = t.clamp(0.0, 1.0);
-  if (clamped <= 0.04) {
+/// แปลงค่าความหนาแน่นจริง [density] (จำนวนสัตว์ถ่วงน้ำหนักตามระยะในรัศมี ~180 ม.)
+/// เป็นสีพร้อมค่าความโปร่งใสสไตล์เรดาร์แบบช่วงตรง (Piecewise Linear):
+/// - 0 ตัว (<= 0.12): ใส (ไม่มีสี)
+/// - 1 ตัวเดี่ยว (0.12 – 1.25): เขียวสด -> เขียวมะนาว
+/// - 2–3 ตัว (1.25 – 2.30): เหลืองสด
+/// - 3–4 ตัว (2.30 – 3.30): ส้มสด
+/// - 4–5 ตัว (3.30 – 4.30): ส้มแดง
+/// - 5–7 ตัว (4.30 – 5.60): แดงสด
+/// - 7+ ตัว (>= 5.60): แดงเลือดหมูเข้ม
+Color densityColorFor(double density) {
+  if (density <= 0.12) {
     return const Color(0xFF00C853).withValues(alpha: 0.0);
   }
 
-  // ยกระดับช่วง [0.04..1.0] ให้เข้าสู่สเกลสีเรดาร์เต็มช่วง
-  final norm = ((clamped - 0.04) / 0.96).clamp(0.0, 1.0);
-  const stops = [0.0, 0.20, 0.40, 0.58, 0.74, 0.87, 1.0];
+  // จุดแบ่งค่า density จริงสำหรับแต่ละเฉดสีใน kDensityGradientColors
+  const densityStops = [0.12, 1.15, 2.05, 3.05, 4.10, 5.10, 6.40];
 
   Color base = kDensityGradientColors.last;
-  for (var i = 0; i < stops.length - 1; i++) {
-    if (norm <= stops[i + 1]) {
-      final localT = (norm - stops[i]) / (stops[i + 1] - stops[i]);
-      base = Color.lerp(
-        kDensityGradientColors[i],
-        kDensityGradientColors[i + 1],
-        localT,
-      )!;
-      break;
+  if (density < densityStops.last) {
+    for (var i = 0; i < densityStops.length - 1; i++) {
+      if (density <= densityStops[i + 1]) {
+        final localT =
+            (density - densityStops[i]) / (densityStops[i + 1] - densityStops[i]);
+        base = Color.lerp(
+          kDensityGradientColors[i],
+          kDensityGradientColors[i + 1],
+          localT.clamp(0.0, 1.0),
+        )!;
+        break;
+      }
     }
   }
 
-  // ขอบสีเขียวค่อย ๆ เฟดขึ้นเร็ว (0.0 -> 0.56) แล้วเข้มจัดระดับเรดาร์ (0.56 -> 0.84)
+  // ขอบนอกของสีเขียวค่อย ๆ เฟดขึ้นนุ่มนวล แล้วเข้มชัดสไตล์เรดาร์ในจุดที่มีสัตว์
   final double alpha;
-  if (norm < 0.12) {
-    alpha = (norm / 0.12) * 0.54;
+  if (density < 0.55) {
+    alpha = ((density - 0.12) / (0.55 - 0.12)) * 0.54;
   } else {
-    alpha = 0.54 + ((norm - 0.12) / 0.88) * 0.30;
+    final norm = ((density - 0.55) / (6.40 - 0.55)).clamp(0.0, 1.0);
+    alpha = 0.54 + norm * 0.30;
   }
   return base.withValues(alpha: alpha.clamp(0.0, 0.84));
 }
@@ -161,9 +170,8 @@ class _ContinuousHeatmapPainter extends CustomPainter {
           }
         }
 
-        // โค้งปรับระดับให้โซนรวมกลุ่มหนาแน่นแสดงสีแดงเข้มเด่นชัด
-        final t = (1.0 - math.exp(-density * 0.65)).clamp(0.0, 1.0);
-        colors[vi] = densityColorFor(t).toARGB32();
+        // แปลงค่า density จริงเป็นสีโดยตรงตามตารางเกณฑ์ (1 ตัวเดี่ยว = เขียว, 2-3 = เหลือง, 3-4 = ส้ม, 5+ = แดง)
+        colors[vi] = densityColorFor(density).toARGB32();
         vi++;
       }
     }
@@ -248,7 +256,7 @@ class DensityGradientLegend extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('น้อย',
+              const Text('1 ตัว',
                   style: TextStyle(fontSize: 9.5, color: AppColors.muted)),
               const SizedBox(width: 6),
               Container(
@@ -262,11 +270,11 @@ class DensityGradientLegend extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              const Text('มาก',
+              const Text('6+ ตัว',
                   style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFFDC2626))),
+                      color: Color(0xFF991B1B))),
             ],
           ),
         ],

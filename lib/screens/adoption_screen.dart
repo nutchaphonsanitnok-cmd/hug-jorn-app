@@ -27,10 +27,8 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
     var sex = _advancedFilter.sex;
     var bodySize = _advancedFilter.bodySize;
     final colors = {..._advancedFilter.coatColors};
-    final excludedColors = {..._advancedFilter.excludedColors};
     var vaccinatedOnly = _advancedFilter.vaccinatedOnly;
     var sterilizedOnly = _advancedFilter.sterilizedOnly;
-    var logicMode = _advancedFilter.logicMode;
 
     showModalBottomSheet<void>(
       context: context,
@@ -54,7 +52,7 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'ตัวกรองหลายมิติ (Faceted / Rule-Based)',
+                          'ตัวกรองค้นหาน้อง',
                           style: TextStyle(
                               fontSize: 16, fontWeight: FontWeight.w700),
                         ),
@@ -97,7 +95,7 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                         ),
                     ],
                   ),
-                  const FieldLabel('สีขนที่ต้องการ'),
+                  const FieldLabel('สีขน'),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
@@ -109,7 +107,6 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                           onSelected: (v) => setSheetState(() {
                             if (v) {
                               colors.add(c);
-                              excludedColors.remove(c);
                             } else {
                               colors.remove(c);
                             }
@@ -135,43 +132,6 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                       ),
                     ],
                   ),
-                  const FieldLabel('กฎการกรอง (AND / OR)'),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final m in FilterLogicMode.values)
-                        ChoiceChip(
-                          label: Text(m.label,
-                              style: const TextStyle(fontSize: 12)),
-                          selected: logicMode == m,
-                          selectedColor: AppColors.yellow,
-                          onSelected: (_) =>
-                              setSheetState(() => logicMode = m),
-                        ),
-                    ],
-                  ),
-                  const FieldLabel('เงื่อนไข NOT (ตัดสีขนที่ไม่ต้องการ)'),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final c in AnimalIdentityOptions.coatColors.take(5))
-                        FilterChip(
-                          label: Text('ไม่ใช่สี$c',
-                              style: const TextStyle(fontSize: 11.5)),
-                          selected: excludedColors.contains(c),
-                          selectedColor: const Color(0xFFFFDAD6),
-                          onSelected: (v) => setSheetState(() {
-                            if (v) {
-                              excludedColors.add(c);
-                              colors.remove(c);
-                            } else {
-                              excludedColors.remove(c);
-                            }
-                          }),
-                        ),
-                    ],
-                  ),
                   const SizedBox(height: 18),
                   FilledButton(
                     onPressed: () {
@@ -180,10 +140,8 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                           sex: sex,
                           bodySize: bodySize,
                           coatColors: colors,
-                          excludedColors: excludedColors,
                           vaccinatedOnly: vaccinatedOnly,
                           sterilizedOnly: sterilizedOnly,
-                          logicMode: logicMode,
                           allowIncompleteData: true,
                         );
                       });
@@ -212,10 +170,8 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
             sex: _advancedFilter.sex,
             bodySize: _advancedFilter.bodySize,
             coatColors: _advancedFilter.coatColors,
-            excludedColors: _advancedFilter.excludedColors,
             vaccinatedOnly: _advancedFilter.vaccinatedOnly,
             sterilizedOnly: _advancedFilter.sterilizedOnly,
-            logicMode: _advancedFilter.logicMode,
             allowIncompleteData: true,
           );
 
@@ -243,7 +199,7 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                     isLabelVisible: _advancedFilter.activeFilterCount > 0,
                     label: Text('${_advancedFilter.activeFilterCount}'),
                     child: IconButton.filledTonal(
-                      tooltip: 'ตัวกรองหลายมิติ (AND / OR / NOT)',
+                      tooltip: 'ตัวกรองเพิ่มเติม',
                       onPressed: _openFacetedFilterSheet,
                       icon: const Icon(Icons.tune),
                     ),
