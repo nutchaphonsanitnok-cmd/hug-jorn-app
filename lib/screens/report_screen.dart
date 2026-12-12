@@ -9,7 +9,6 @@ import '../models/models.dart';
 import '../services/location_service.dart';
 import '../theme.dart';
 import '../utils/format.dart';
-import '../utils/haversine.dart';
 import '../widgets/common.dart';
 import '../widgets/map_style.dart';
 import 'home_shell.dart';
@@ -100,8 +99,6 @@ class _StrayReportFormState extends State<StrayReportForm> {
   String _coatColor = '';
   String _pattern = '';
   StrayStatus? _status;
-  String? _selectedFoundationId;
-  bool _autoSendToFoundation = true;
   Uint8List? _image;
   bool _saving = false;
 
@@ -134,8 +131,6 @@ class _StrayReportFormState extends State<StrayReportForm> {
       _coatColor = '';
       _pattern = '';
       _status = null;
-      _selectedFoundationId = null;
-      _autoSendToFoundation = true;
       _image = null;
       _desc.clear();
       _symptoms.clear();
@@ -156,14 +151,12 @@ class _StrayReportFormState extends State<StrayReportForm> {
     }
 
     setState(() => _saving = true);
-    Foundation? targetFoundation;
-    if (_autoSendToFoundation) {
-      if (_selectedFoundationId != null) {
-        targetFoundation = _store.foundationById(_selectedFoundationId!);
-      } else {
-        final knn =
-            _store.knnFoundationsNear(_pin, k: 1, prioritizeReady: true);
-        if (knn.isNotEmpty) targetFoundation = knn.first.foundation;
+    // เฉพาะเคสสีแดง (บาดเจ็บ/เร่งด่วน) ให้ส่งไปยังมูลนิธิที่ใกล้ที่สุด 1 แห่งอัตโนมัติ
+    Foundation? nearestFoundation;
+    if (_status == StrayStatus.urgent) {
+      final nearest = _store.knnFoundationsNear(_pin, k: 1);
+      if (nearest.isNotEmpty) {
+        nearestFoundation = nearest.first.foundation;
       }
     }
     final err = await _store.addStray(StrayReport(
@@ -178,8 +171,8 @@ class _StrayReportFormState extends State<StrayReportForm> {
       status: _status!,
       location: _pin,
       reportedAt: DateTime.now(),
-      assignedFoundationId: targetFoundation?.id ?? '',
-      assignedFoundationName: targetFoundation?.name ?? '',
+      assignedFoundationId: nearestFoundation?.id ?? '',
+      assignedFoundationName: nearestFoundation?.name ?? '',
       image: _image,
     ));
     if (!mounted) return;
@@ -191,8 +184,8 @@ class _StrayReportFormState extends State<StrayReportForm> {
     }
     showSnack(
       context,
-      targetFoundation != null
-          ? 'บันทึกและส่งเคสไปยัง ${targetFoundation.name} สำเร็จ 🐾'
+      nearestFoundation != null
+          ? 'บันทึกเคสเร่งด่วนและส่งไปยัง ${nearestFoundation.name} (ใกล้ที่สุด) แล้ว 🐾'
           : 'บันทึกตำแหน่งสัตว์จรจัดลงฐานข้อมูลสำเร็จ 🐾',
     );
     _reset();
@@ -404,57 +397,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
               ),
           ],
         ),
-        const SizedBox(height: 16),
-        Builder(
-          builder: (_) {
-            final knn =
-                _store.knnFoundationsNear(_pin, k: 3, prioritizeReady: true);
-            if (knn.isEmpty) return const SizedBox.shrink();
-            final activeId = _selectedFoundationId ?? knn.first.foundation.id;
-            return AppCard(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeTrackColor: AppColors.green,
-                    title: const Text(
-                      'ส่งเคสให้มูลนิธิใกล้จุดนี้ทันที (KNN)',
-                      style:
-                          TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: const Text(
-                      'จัดลำดับตามระยะทางและความพร้อมของมูลนิธิ',
-                      style: TextStyle(fontSize: 11.5, color: AppColors.muted),
-                    ),
-                    value: _autoSendToFoundation,
-                    onChanged: (v) => setState(() => _autoSendToFoundation = v),
-                  ),
-                  if (_autoSendToFoundation)
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final m in knn)
-                          ChoiceChip(
-                            label: Text(
-                              '#${m.rank} ${m.foundation.name} (${formatDistance(m.distanceMeters)})',
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                            selected: activeId == m.foundation.id,
-                            selectedColor: const Color(0xFFD6E8ED),
-                            onSelected: (_) => setState(
-                                () => _selectedFoundationId = m.foundation.id),
-                          ),
-                      ],
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
         _FormButtons(onCancel: _reset, onSave: _save, saving: _saving),
       ],
     );

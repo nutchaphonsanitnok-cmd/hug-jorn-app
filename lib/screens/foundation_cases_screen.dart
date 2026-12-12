@@ -10,8 +10,8 @@ import '../widgets/common.dart';
 import 'chat_screen.dart';
 import 'map_screen.dart' show pinColor;
 
-/// หน้าจัดการ "เคสสัตว์จรจัดที่ส่งให้มูลนิธิ" สำหรับเจ้าหน้าที่มูลนิธิและผู้ดูแลระบบ
-/// เรียงตามระดับความเร่งด่วน (แดง: บาดเจ็บ/เร่งด่วน → ส้ม: ขาดอาหาร → เขียว: ปกติ)
+/// หน้าจัดการ "เคสสีแดง (บาดเจ็บ/เร่งด่วน) ที่ส่งให้มูลนิธิ" สำหรับเจ้าหน้าที่มูลนิธิและผู้ดูแลระบบ
+/// รับเฉพาะเคสสีแดงที่ถูกส่งไปยังมูลนิธิใกล้จุดเกิดเหตุที่สุดโดยอัตโนมัติ
 class FoundationCasesScreen extends StatefulWidget {
   const FoundationCasesScreen({super.key});
 
@@ -21,7 +21,7 @@ class FoundationCasesScreen extends StatefulWidget {
 
 class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
   final _store = AppStore.instance;
-  int _tab = 0; // 0=ส่งให้มูลนิธิ, 1=รอช่วยเหลือ, 2=กำลังช่วยเหลือ, 3=ช่วยเหลือแล้ว, 4=ทั้งหมด
+  int _tab = 0; // 0=รอช่วยเหลือ, 1=กำลังช่วยเหลือ, 2=ช่วยเหลือแล้ว, 3=เคสแดงทั้งหมด
 
   Future<void> _updateStatusWithNote(
     BuildContext context,
@@ -92,46 +92,69 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('เคสสัตว์จรจัดที่ส่งให้มูลนิธิ'),
+        title: const Text('เคสเร่งด่วน (สีแดง) ถึงมูลนิธิ'),
       ),
       body: ListenableBuilder(
         listenable: _store,
         builder: (context, _) {
-          final allSorted = _store.strayCasesByPriority();
-          final assigned =
-              allSorted.where((s) => s.assignedFoundationId.isNotEmpty).toList();
+          final urgentAssigned = _store.urgentFoundationCases();
+          final allUrgent = _store.allUrgentCases();
           final openCount =
-              allSorted.where((s) => s.caseStatus == 'open').length;
+              urgentAssigned.where((s) => s.caseStatus == 'open').length;
           final inProgressCount =
-              allSorted.where((s) => s.caseStatus == 'in_progress').length;
+              urgentAssigned.where((s) => s.caseStatus == 'in_progress').length;
           final helpedCount =
-              allSorted.where((s) => s.caseStatus == 'helped').length;
+              urgentAssigned.where((s) => s.caseStatus == 'helped').length;
 
           final visible = switch (_tab) {
-            0 => assigned,
-            1 => allSorted.where((s) => s.caseStatus == 'open').toList(),
-            2 => allSorted.where((s) => s.caseStatus == 'in_progress').toList(),
-            3 => allSorted.where((s) => s.caseStatus == 'helped').toList(),
-            _ => allSorted,
+            0 => urgentAssigned.where((s) => s.caseStatus == 'open').toList(),
+            1 => urgentAssigned
+                .where((s) => s.caseStatus == 'in_progress')
+                .toList(),
+            2 => urgentAssigned.where((s) => s.caseStatus == 'helped').toList(),
+            _ => allUrgent,
           };
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
             children: [
-              // สรุปจำนวนเคส
+              // แจ้งกติกาการส่งเคส (เฉพาะเคสแดง -> มูลนิธิใกล้ที่สุด)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFEAEA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.emergency_outlined,
+                        size: 16, color: Color(0xFFEA4335)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'แสดงเฉพาะเคสสีแดง (บาดเจ็บ/เร่งด่วน) ที่ระบบส่งไปยังมูลนิธิใกล้จุดเกิดเหตุที่สุด',
+                        style: TextStyle(
+                            fontSize: 11.5, color: Color(0xFFB3261E)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // สรุปจำนวนเคสสีแดง
               Row(
                 children: [
-                  _MiniStat('ส่งถึงมูลนิธิ', assigned.length,
-                      const Color(0xFFE8F0FE)),
-                  const SizedBox(width: 8),
-                  _MiniStat('รอช่วยเหลือ', openCount,
-                      const Color(0xFFFFE4C4)),
+                  _MiniStat('รอช่วยเหลือ', openCount, const Color(0xFFFFEAEA)),
                   const SizedBox(width: 8),
                   _MiniStat('กำลังช่วย', inProgressCount,
                       const Color(0xFFFFF3C4)),
                   const SizedBox(width: 8),
-                  _MiniStat('ช่วยแล้ว', helpedCount,
-                      const Color(0xFFDCF5E3)),
+                  _MiniStat('ช่วยแล้ว', helpedCount, const Color(0xFFDCF5E3)),
+                  const SizedBox(width: 8),
+                  _MiniStat(
+                      'เคสแดงรวม', allUrgent.length, const Color(0xFFE8F0FE)),
                 ],
               ),
               const SizedBox(height: 12),
@@ -141,36 +164,31 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    _filterChip(0, 'ส่งให้มูลนิธิ (${assigned.length})'),
+                    _filterChip(0, 'รอช่วยเหลือ ($openCount)'),
                     const SizedBox(width: 6),
-                    _filterChip(1, 'รอช่วยเหลือ ($openCount)'),
+                    _filterChip(1, 'กำลังช่วยเหลือ ($inProgressCount)'),
                     const SizedBox(width: 6),
-                    _filterChip(2, 'กำลังช่วยเหลือ ($inProgressCount)'),
+                    _filterChip(2, 'ช่วยเหลือแล้ว ($helpedCount)'),
                     const SizedBox(width: 6),
-                    _filterChip(3, 'ช่วยเหลือแล้ว ($helpedCount)'),
-                    const SizedBox(width: 6),
-                    _filterChip(4, 'ทั้งหมด (${allSorted.length})'),
+                    _filterChip(3, 'เคสแดงทั้งหมด (${allUrgent.length})'),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
 
               if (visible.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 40),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
                   child: Center(
                     child: Column(
                       children: [
                         Icon(Icons.assignment_turned_in_outlined,
-                            size: 48,
-                            color: AppColors.muted.withValues(alpha: 0.4)),
-                        const SizedBox(height: 8),
+                            size: 48, color: AppColors.muted),
+                        SizedBox(height: 8),
                         Text(
-                          _tab == 0
-                              ? 'ยังไม่มีเคสที่ถูกส่งตรงมาที่มูลนิธิ\n(ลองกดแท็บ "ทั้งหมด" เพื่อดูเคสทั้งหมดบนแผนที่)'
-                              : 'ไม่พบเคสในหมวดหมู่นี้',
+                          'ยังไม่มีเคสสีแดง (บาดเจ็บ/เร่งด่วน) ในหมวดหมู่นี้',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: AppColors.muted),
+                          style: TextStyle(color: AppColors.muted),
                         ),
                       ],
                     ),

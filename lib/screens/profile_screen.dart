@@ -268,17 +268,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 10),
         ];
       case UserRole.foundation:
-        final dispatched = store.strays
-            .where((s) => s.assignedFoundationId.isNotEmpty)
-            .length;
-        final openCases =
-            store.strays.where((s) => s.caseStatus != 'helped').length;
+        final urgentSent = store.urgentFoundationCases();
+        final openUrgent =
+            urgentSent.where((s) => s.caseStatus != 'helped').length;
         return [
           _MenuTile(
-            icon: Icons.medical_services_outlined,
-            title: 'เคสสัตว์จรจัดที่ส่งให้มูลนิธิ',
+            icon: Icons.emergency_outlined,
+            title: 'เคสเร่งด่วน (สีแดง) ที่ส่งให้มูลนิธิ',
             subtitle:
-                'ส่งตรงมูลนิธิ $dispatched เคส · ยังรอช่วยเหลือทั้งหมด $openCases เคส',
+                'เคสสีแดงทั้งหมด ${urgentSent.length} เคส · รอช่วยเหลือ $openUrgent เคส',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const FoundationCasesScreen())),
           ),
@@ -301,9 +299,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ];
       case UserRole.admin:
-        final dispatchedAdmin = store.strays
-            .where((s) => s.assignedFoundationId.isNotEmpty)
-            .length;
+        final urgentAdmin = store.urgentFoundationCases().length;
         return [
           _MenuTile(
             icon: Icons.admin_panel_settings_outlined,
@@ -315,10 +311,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 8),
           _MenuTile(
-            icon: Icons.medical_services_outlined,
-            title: 'ติดตามเคสสัตว์จรจัดที่ส่งให้มูลนิธิ',
+            icon: Icons.emergency_outlined,
+            title: 'ติดตามเคสเร่งด่วน (สีแดง) ถึงมูลนิธิ',
             subtitle:
-                'ส่งตรงมูลนิธิ $dispatchedAdmin เคส · เคสบนแผนที่ทั้งหมด ${store.strays.length} เคส',
+                'เคสสีแดงส่งถึงมูลนิธิ $urgentAdmin เคส · เคสบนแผนที่ทั้งหมด ${store.strays.length} เคส',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const FoundationCasesScreen())),
           ),
