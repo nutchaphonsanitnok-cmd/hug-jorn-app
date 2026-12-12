@@ -1400,6 +1400,44 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                     const SizedBox(height: 10),
                     Text('อาการเบื้องต้น: ${current.symptoms}'),
                   ],
+                  if (current.assignedFoundationName.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F0FE),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.send_outlined,
+                              size: 15, color: _googleBlue),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'ส่งเคสให้: ${current.assignedFoundationName}'
+                              '${current.handledByName.isNotEmpty ? ' · รับเคสโดย ${current.handledByName}' : ''}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _googleBlue,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (current.caseNote.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'บันทึกจากมูลนิธิ: ${current.caseNote}',
+                      style: const TextStyle(
+                          fontSize: 12.5, color: AppColors.brown),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   Text(
                     'แจ้งเมื่อ ${timeAgo(current.reportedAt)} · ยืนยันพบแล้ว ${current.confirmCount} ครั้ง'
@@ -1583,6 +1621,61 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                                       fontSize: 11, color: AppColors.muted),
                                 ),
                               ],
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(0, 34),
+                                        foregroundColor: current
+                                                    .assignedFoundationId ==
+                                                m.foundation.id
+                                            ? const Color(0xFF1E7E34)
+                                            : _googleBlue,
+                                        side: BorderSide(
+                                          color: current.assignedFoundationId ==
+                                                  m.foundation.id
+                                              ? const Color(0xFF34A853)
+                                              : const Color(0xFFDADCE0),
+                                        ),
+                                        shape: const StadiumBorder(),
+                                      ),
+                                      onPressed: current.assignedFoundationId ==
+                                              m.foundation.id
+                                          ? null
+                                          : () async {
+                                              final err = await store
+                                                  .assignStrayToFoundation(
+                                                current.id,
+                                                m.foundation,
+                                              );
+                                              if (ctx.mounted) {
+                                                showSnack(
+                                                  ctx,
+                                                  err ??
+                                                      'ส่งเคสไปยัง ${m.foundation.name} เรียบร้อยแล้ว',
+                                                );
+                                              }
+                                            },
+                                      icon: Icon(
+                                        current.assignedFoundationId ==
+                                                m.foundation.id
+                                            ? Icons.check_circle_outline
+                                            : Icons.send_outlined,
+                                        size: 15,
+                                      ),
+                                      label: Text(
+                                        current.assignedFoundationId ==
+                                                m.foundation.id
+                                            ? 'ส่งเคสให้มูลนิธินี้แล้ว'
+                                            : 'ส่งเคสให้มูลนิธินี้',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         ),

@@ -12,6 +12,7 @@ import 'adoption_form_screen.dart';
 import 'adoption_requests_screen.dart';
 import 'chat_screen.dart';
 import 'foundation_admin_screen.dart';
+import 'foundation_cases_screen.dart';
 import 'home_shell.dart';
 import 'pet_id_card_screen.dart';
 
@@ -267,7 +268,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 10),
         ];
       case UserRole.foundation:
+        final dispatched = store.strays
+            .where((s) => s.assignedFoundationId.isNotEmpty)
+            .length;
+        final openCases =
+            store.strays.where((s) => s.caseStatus != 'helped').length;
         return [
+          _MenuTile(
+            icon: Icons.medical_services_outlined,
+            title: 'เคสสัตว์จรจัดที่ส่งให้มูลนิธิ',
+            subtitle:
+                'ส่งตรงมูลนิธิ $dispatched เคส · ยังรอช่วยเหลือทั้งหมด $openCases เคส',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const FoundationCasesScreen())),
+          ),
+          const SizedBox(height: 8),
           _MenuTile(
             icon: Icons.add_home_outlined,
             title: 'เพิ่มประกาศหาบ้าน',
@@ -286,6 +301,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ];
       case UserRole.admin:
+        final dispatchedAdmin = store.strays
+            .where((s) => s.assignedFoundationId.isNotEmpty)
+            .length;
         return [
           _MenuTile(
             icon: Icons.admin_panel_settings_outlined,
@@ -294,6 +312,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 'จัดการข้อมูลมูลนิธิ, ความพร้อม/ความจุ, ข้อมูลสัตว์ และผู้ใช้งาน',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const AdminPortalScreen())),
+          ),
+          const SizedBox(height: 8),
+          _MenuTile(
+            icon: Icons.medical_services_outlined,
+            title: 'ติดตามเคสสัตว์จรจัดที่ส่งให้มูลนิธิ',
+            subtitle:
+                'ส่งตรงมูลนิธิ $dispatchedAdmin เคส · เคสบนแผนที่ทั้งหมด ${store.strays.length} เคส',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const FoundationCasesScreen())),
           ),
           const SizedBox(height: 8),
           _MenuTile(

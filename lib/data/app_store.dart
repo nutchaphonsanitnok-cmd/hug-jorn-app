@@ -1010,6 +1010,11 @@ class AppStore extends ChangeNotifier {
         confirmCount: r.confirmCount,
         lastVerifiedAt: r.reportedAt,
         lastUpdatedByName: currentUser?.name ?? '',
+        assignedFoundationId: r.assignedFoundationId,
+        assignedFoundationName: r.assignedFoundationName,
+        handledByUid: r.handledByUid,
+        handledByName: r.handledByName,
+        caseNote: r.caseNote,
         imageUrl: imageUrl,
         reportedByUid: currentUser?.id ?? '',
         reportedByName: currentUser?.name ?? '',
@@ -1040,20 +1045,77 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  /// อัปเดตสถานะการช่วยเหลือเคสสัตว์จรจัด ('open' | 'in_progress' | 'helped')
-  Future<String?> updateStrayCaseStatus(String id, String caseStatus) async {
+  /// ส่งต่อเคสสัตว์จรจัดให้มูลนิธิ (Dispatch Case -> Foundation)
+  Future<String?> assignStrayToFoundation(
+    String reportId,
+    Foundation foundation,
+  ) async {
     if (!firebaseReady) return null;
     try {
-      await _db.collection('stray_reports').doc(id).update({
-        'caseStatus': caseStatus,
-        'lastVerifiedAt': FieldValue.serverTimestamp(),
-        'lastUpdatedByName': currentUser?.name ?? 'ผู้ดูแล',
+      await _db.collection('stray_reports').doc(reportId).update({
+        'assignedFoundationId': foundation.id,
+        'assignedFoundationName': foundation.name,
+        'lastUpdatedByName': currentUser?.name ?? 'ผู้ใช้งาน',
         'updatedAt': FieldValue.serverTimestamp(),
       });
       return null;
     } catch (e) {
+      return 'ส่งต่อเคสให้มูลนิธิไม่สำเร็จ: $e';
+    }
+  }
+
+  /// อัปเดตสถานะการช่วยเหลือเคสสัตว์จรจัด ('open' | 'in_progress' | 'helped')
+  Future<String?> updateStrayCaseStatus(
+    String id,
+    String caseStatus, {
+    String? caseNote,
+  }) async {
+    if (!firebaseReady) return null;
+    try {
+      final me = currentUser;
+      final payload = <String, dynamic>{
+        'caseStatus': caseStatus,
+        'lastVerifiedAt': FieldValue.serverTimestamp(),
+        'lastUpdatedByName': me?.name ?? 'ผู้ดูแล',
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      if (me != null &&
+          (me.role == UserRole.foundation || me.role == UserRole.admin)) {
+        payload['handledByUid'] = me.id;
+        payload['handledByName'] = me.foundationName.isNotEmpty
+            ? '${me.name} (${me.foundationName})'
+            : me.name;
+      }
+      if (caseNote != null) {
+        payload['caseNote'] = caseNote.trim();
+      }
+      await _db.collection('stray_reports').doc(id).update(payload);
+      return null;
+    } catch (e) {
       return 'อัปเดตสถานะเคสไม่สำเร็จ: $e';
     }
+  }
+
+  /// เคสสัตว์จรจัดที่ส่งต่อให้มูลนิธิทั้งหมด เรียงตามความเร่งด่วน (แดง -> ส้ม -> เขียว)
+  List<StrayReport> strayCasesByPriority({bool assignedOnly = false}) {
+    int rank(StrayStatus s) => switch (s) {
+          StrayStatus.urgent => 0,
+          StrayStatus.malnourished => 1,
+          StrayStatus.normal => 2,
+        };
+    final list = assignedOnly
+        ? strays.where((s) => s.assignedFoundationId.isNotEmpty).toList()
+        : [...strays];
+    list.sort((a, b) {
+      // เคสที่ยังไม่ปิดมาก่อนเคสที่ช่วยเหลือแล้ว
+      final aDone = a.caseStatus == 'helped' ? 1 : 0;
+      final bDone = b.caseStatus == 'helped' ? 1 : 0;
+      if (aDone != bDone) return aDone.compareTo(bDone);
+      final pr = rank(a.status).compareTo(rank(b.status));
+      if (pr != 0) return pr;
+      return b.reportedAt.compareTo(a.reportedAt);
+    });
+    return list;
   }
 
   Future<String?> removeStray(String id) async {
@@ -1587,6 +1649,8 @@ class AppStore extends ChangeNotifier {
           coatColor: 'ขาว-ดำ',
           pattern: 'ด่าง',
           status: StrayStatus.malnourished,
+          assignedFoundationId: f1.id,
+          assignedFoundationName: f1.name,
           location: at(0.0028, 0.0026),
           reportedAt: now.subtract(const Duration(minutes: 45)),
           reportedByUid: currentUser?.id ?? '',
@@ -1603,6 +1667,8 @@ class AppStore extends ChangeNotifier {
           coatColor: 'เทา',
           pattern: 'สีล้วน',
           status: StrayStatus.urgent,
+          assignedFoundationId: f1.id,
+          assignedFoundationName: f1.name,
           location: at(0.0019, 0.0029),
           reportedAt: now.subtract(const Duration(hours: 1)),
           reportedByUid: currentUser?.id ?? '',
@@ -1619,6 +1685,8 @@ class AppStore extends ChangeNotifier {
           coatColor: 'ส้ม',
           pattern: 'ลายเสือ',
           status: StrayStatus.malnourished,
+          assignedFoundationId: f2.id,
+          assignedFoundationName: f2.name,
           location: at(-0.0032, 0.0025),
           reportedAt: now.subtract(const Duration(hours: 2)),
           reportedByUid: currentUser?.id ?? '',

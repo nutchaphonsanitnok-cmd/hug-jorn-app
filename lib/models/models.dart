@@ -147,6 +147,11 @@ class StrayReport {
     this.confirmCount = 1,
     this.lastVerifiedAt,
     this.lastUpdatedByName = '',
+    this.assignedFoundationId = '',
+    this.assignedFoundationName = '',
+    this.handledByUid = '',
+    this.handledByName = '',
+    this.caseNote = '',
     this.image,
     this.imageUrl,
     this.reportedByUid = '',
@@ -174,6 +179,13 @@ class StrayReport {
   final int confirmCount;
   final DateTime? lastVerifiedAt;
   final String lastUpdatedByName;
+
+  // การส่งต่อและรับเคสโดยมูลนิธิ
+  final String assignedFoundationId;
+  final String assignedFoundationName;
+  final String handledByUid;
+  final String handledByName;
+  final String caseNote;
 
   final Uint8List? image;
   final String? imageUrl;
@@ -206,6 +218,11 @@ class StrayReport {
         if (lastVerifiedAt != null)
           'lastVerifiedAt': Timestamp.fromDate(lastVerifiedAt!),
         'lastUpdatedByName': lastUpdatedByName,
+        'assignedFoundationId': assignedFoundationId,
+        'assignedFoundationName': assignedFoundationName,
+        'handledByUid': handledByUid,
+        'handledByName': handledByName,
+        'caseNote': caseNote,
         'imageUrl': imageUrl,
         'reportedByUid': reportedByUid,
         'reportedByName': reportedByName,
@@ -230,6 +247,11 @@ class StrayReport {
       confirmCount: (map['confirmCount'] as num?)?.toInt() ?? 1,
       lastVerifiedAt: _parseNullableDateTime(map['lastVerifiedAt']),
       lastUpdatedByName: (map['lastUpdatedByName'] as String?) ?? '',
+      assignedFoundationId: (map['assignedFoundationId'] as String?) ?? '',
+      assignedFoundationName: (map['assignedFoundationName'] as String?) ?? '',
+      handledByUid: (map['handledByUid'] as String?) ?? '',
+      handledByName: (map['handledByName'] as String?) ?? '',
+      caseNote: (map['caseNote'] as String?) ?? '',
       imageUrl: map['imageUrl'] as String?,
       reportedByUid: (map['reportedByUid'] as String?) ?? '',
       reportedByName: (map['reportedByName'] as String?) ?? '',

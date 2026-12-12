@@ -45,6 +45,8 @@ rules_version = '2';
 //   - handledByUid: string (optional, 0..128 chars)
 //   - handledByName: string (optional, 0..100 chars)
 //   - caseNote: string (optional, 0..500 chars)
+//   - assignedFoundationId: string (optional, 0..128 chars)
+//   - assignedFoundationName: string (optional, 0..150 chars)
 //
 // Collection: lost_pets (UC2)
 // Document ID: {petId}
@@ -411,7 +413,8 @@ service cloud.firestore {
           'isSample', 'animalId', 'sex', 'bodySize', 'coatColor', 'pattern',
           'caseStatus', 'confirmCount', 'lastVerifiedAt',
           'lastUpdatedByName', 'updatedAt', 'handledByUid',
-          'handledByName', 'caseNote'
+          'handledByName', 'caseNote',
+          'assignedFoundationId', 'assignedFoundationName'
         ])
         && hasRequiredFields(['type', 'description', 'status', 'location', 'reportedAt', 'reportedByUid'])
         && isValidAnimalType(data.type)
@@ -436,7 +439,9 @@ service cloud.firestore {
         && isValidOptionalTimestamp(data, 'updatedAt')
         && isValidOptionalString(data, 'handledByUid', 128)
         && isValidOptionalString(data, 'handledByName', 100)
-        && isValidOptionalString(data, 'caseNote', 500);
+        && isValidOptionalString(data, 'caseNote', 500)
+        && isValidOptionalString(data, 'assignedFoundationId', 128)
+        && isValidOptionalString(data, 'assignedFoundationName', 150);
     }
 
     function isValidStrayVerificationUpdate() {
@@ -448,6 +453,15 @@ service cloud.firestore {
             && request.resource.data.confirmCount == resource.data.confirmCount + 1);
       return changedKeys.hasOnly(['confirmCount', 'lastVerifiedAt', 'lastUpdatedByName', 'updatedAt'])
         && countValid;
+    }
+
+    function isValidStrayDispatchUpdate() {
+      let changedKeys = request.resource.data.diff(resource.data).affectedKeys();
+      return changedKeys.hasOnly(['assignedFoundationId', 'assignedFoundationName', 'lastUpdatedByName', 'updatedAt'])
+        && 'assignedFoundationId' in request.resource.data
+        && isValidString(request.resource.data.assignedFoundationId, 1, 128)
+        && 'assignedFoundationName' in request.resource.data
+        && isValidString(request.resource.data.assignedFoundationName, 1, 150);
     }
 
     function isValidLostPet(data) {
@@ -680,6 +694,7 @@ service cloud.firestore {
           || (isFoundation()
               && areImmutableFieldsUnchanged(['reportedByUid', 'reportedAt', 'reportedByName', 'location', 'type', 'description', 'imageUrl', 'isSample']))
           || isValidStrayVerificationUpdate()
+          || isValidStrayDispatchUpdate()
         );
       allow delete: if isAdmin()
         || (isSignedIn() && resource.data.reportedByUid == request.auth.uid);
