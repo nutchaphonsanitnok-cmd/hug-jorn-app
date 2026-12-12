@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -8,6 +10,7 @@ import '../services/map_launcher.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import 'chat_screen.dart';
 
 /// หน้าแสดงรายละเอียดสัตว์หาย (รองรับหลายรูป, โทรออก, แชร์คัดลอกข้อความ, และนำทาง)
 class LostPetDetailScreen extends StatefulWidget {
@@ -74,10 +77,46 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bytePhotos = pet.allImages;
-    final urlPhotos = pet.allImageUrls;
-    final photoCount =
-        bytePhotos.isNotEmpty ? bytePhotos.length : urlPhotos.length;
+    final store = AppStore.instance;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final current =
+            store.lostPets.where((p) => p.id == pet.id).firstOrNull ?? pet;
+        final me = store.currentUser;
+        final canUpdateStatus = me != null &&
+            (me.role == UserRole.admin || me.id == current.ownerUid);
+        final canChatOwner = me != null &&
+            current.ownerUid.isNotEmpty &&
+            me.id != current.ownerUid;
+
+        final bytePhotos = current.allImages;
+        final urlPhotos = current.allImageUrls;
+        final photoCount =
+            bytePhotos.isNotEmpty ? bytePhotos.length : urlPhotos.length;
+
+        return _buildScaffold(
+          context,
+          current: current,
+          bytePhotos: bytePhotos,
+          urlPhotos: urlPhotos,
+          photoCount: photoCount,
+          canUpdateStatus: canUpdateStatus,
+          canChatOwner: canChatOwner,
+        );
+      },
+    );
+  }
+
+  Widget _buildScaffold(
+    BuildContext context, {
+    required LostPet current,
+    required List<Uint8List> bytePhotos,
+    required List<String> urlPhotos,
+    required int photoCount,
+    required bool canUpdateStatus,
+    required bool canChatOwner,
+  }) {
 
     return Scaffold(
       backgroundColor: const Color(0xFFFCFAF6),
@@ -256,34 +295,92 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF3D0DC),
+                            color: current.isFound
+                                ? const Color(0xFFDCF5E3)
+                                : const Color(0xFFF3D0DC),
                             borderRadius: BorderRadius.circular(20),
                           ),
-                          child: const Text(
-                            'กำลังตามหา',
+                          child: Text(
+                            current.statusLabel,
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: Color(0xFF8E4A66),
+                              color: current.isFound
+                                  ? const Color(0xFF1E7E34)
+                                  : const Color(0xFF8E4A66),
                             ),
                           ),
                         ),
                       ],
                     ),
+                    if (current.animalId.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      TagChip('Animal ID: ${current.animalId}',
+                          color: const Color(0xFFD6E8ED)),
+                    ],
                     const SizedBox(height: 16),
 
                     // Details
                     _infoRow(
                       icon: Icons.category_outlined,
                       label: 'ประเภท',
-                      value: pet.type.label,
+                      value: current.type.label,
                     ),
                     const SizedBox(height: 12),
                     _infoRow(
                       icon: Icons.pets_outlined,
                       label: 'พันธุ์',
-                      value: pet.breed,
+                      value: current.breed,
                     ),
+                    if (current.sex.isNotEmpty && current.sex != 'ไม่ระบุ') ...[
+                      const SizedBox(height: 12),
+                      _infoRow(
+                        icon: Icons.wc_outlined,
+                        label: 'เพศ',
+                        value: current.sex,
+                      ),
+                    ],
+                    if (current.bodySize.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _infoRow(
+                        icon: Icons.straighten_outlined,
+                        label: 'ขนาดลำตัว',
+                        value: current.bodySize,
+                      ),
+                    ],
+                    if (current.coatColor.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _infoRow(
+                        icon: Icons.palette_outlined,
+                        label: 'สีขน',
+                        value: current.coatColor +
+                            (current.pattern.isNotEmpty
+                                ? ' (${current.pattern})'
+                                : ''),
+                      ),
+                    ],
+                    if (current.furLength.isNotEmpty ||
+                        current.earType.isNotEmpty ||
+                        current.tailType.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _infoRow(
+                        icon: Icons.auto_awesome_outlined,
+                        label: 'ลักษณะเพิ่มเติม',
+                        value: [
+                          if (current.furLength.isNotEmpty) current.furLength,
+                          if (current.earType.isNotEmpty) current.earType,
+                          if (current.tailType.isNotEmpty) current.tailType,
+                        ].join(' · '),
+                      ),
+                    ],
+                    if (current.distinctiveMark.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _infoRow(
+                        icon: Icons.fingerprint_outlined,
+                        label: 'ตำหนิเฉพาะตัว',
+                        value: current.distinctiveMark,
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     _infoRow(
                       icon: Icons.calendar_today_outlined,
@@ -382,7 +479,7 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
 
               const SizedBox(height: 20),
 
-              // Button 1: ติดต่อเจ้าของ
+              // Button 1: ติดต่อเจ้าของ (โทร)
               FilledButton.icon(
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
@@ -395,10 +492,37 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
                 onPressed: () => _callOwner(context),
                 icon: const Icon(Icons.phone_outlined, size: 20),
                 label: const Text(
-                  'ติดต่อเจ้าของ',
+                  'โทรติดต่อเจ้าของ',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
+
+              if (canChatOwner) ...[
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    backgroundColor: const Color(0xFF8DC9D9),
+                    foregroundColor: AppColors.brown,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16)),
+                  ),
+                  onPressed: () => openChatWithUser(
+                    context,
+                    peerUid: current.ownerUid,
+                    peerName: current.ownerName.isNotEmpty
+                        ? current.ownerName
+                        : 'เจ้าของน้อง${current.name}',
+                    subtitle: 'ประกาศสัตว์หาย: ${current.name}',
+                  ),
+                  icon: const Icon(Icons.chat_bubble_outline, size: 20),
+                  label: const Text(
+                    'แชทส่งข้อความหาเจ้าของ',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 12),
 
@@ -419,6 +543,48 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
+
+              if (canUpdateStatus) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    foregroundColor: current.isFound
+                        ? AppColors.brown
+                        : const Color(0xFF1E7E34),
+                    side: BorderSide(
+                      color: current.isFound
+                          ? AppColors.border
+                          : const Color(0xFF34A853),
+                    ),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16)),
+                  ),
+                  onPressed: () async {
+                    final next = current.isFound ? 'searching' : 'found';
+                    final err = await AppStore.instance
+                        .updateLostPetStatus(current.id, next);
+                    if (context.mounted) {
+                      showSnack(
+                        context,
+                        err ??
+                            (next == 'found'
+                                ? 'ปิดเคสประกาศเป็น "พบตัวแล้ว" เรียบร้อย 🎉'
+                                : 'เปิดสถานะ "กำลังตามหา" อีกครั้ง'),
+                      );
+                    }
+                  },
+                  icon: Icon(current.isFound
+                      ? Icons.refresh
+                      : Icons.check_circle_outline),
+                  label: Text(
+                    current.isFound
+                        ? 'เปลี่ยนกลับเป็น "กำลังตามหา"'
+                        : 'พบตัวแล้ว (ปิดเคสประกาศ)',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 32),
             ],

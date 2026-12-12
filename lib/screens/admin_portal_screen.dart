@@ -37,9 +37,14 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
   final _emailCtrl = TextEditingController();
   final _latCtrl = TextEditingController();
   final _lngCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _maxCapCtrl = TextEditingController(text: '50');
+  final _curAnimalsCtrl = TextEditingController(text: '20');
+  final _resourceNoteCtrl = TextEditingController();
   Uint8List? _uploadedDoc;
   String? _docFileName;
   bool _approved = true;
+  bool _acceptingCases = true;
   bool _saving = false;
   bool _seeding = false;
 
@@ -58,6 +63,10 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
     _emailCtrl.dispose();
     _latCtrl.dispose();
     _lngCtrl.dispose();
+    _phoneCtrl.dispose();
+    _maxCapCtrl.dispose();
+    _curAnimalsCtrl.dispose();
+    _resourceNoteCtrl.dispose();
     super.dispose();
   }
 
@@ -73,12 +82,17 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
       final loc = existing?.location ?? _store.userLocation;
       _latCtrl.text = loc.latitude.toStringAsFixed(5);
       _lngCtrl.text = loc.longitude.toStringAsFixed(5);
+      _phoneCtrl.text = existing?.phone ?? '';
+      _maxCapCtrl.text = '${existing?.maxCapacity ?? 50}';
+      _curAnimalsCtrl.text = '${existing?.currentAnimals ?? 20}';
+      _resourceNoteCtrl.text = existing?.resourceNote ?? '';
       _uploadedDoc = existing?.document;
       _docFileName = (existing?.document != null ||
               (existing?.documentUrl?.isNotEmpty ?? false))
           ? 'เอกสารที่แนบไว้แล้ว'
           : null;
       _approved = existing?.approved ?? true;
+      _acceptingCases = existing?.acceptingCases ?? true;
     });
   }
 
@@ -90,11 +104,16 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
     _emailCtrl.clear();
     _latCtrl.text = _store.userLocation.latitude.toStringAsFixed(5);
     _lngCtrl.text = _store.userLocation.longitude.toStringAsFixed(5);
+    _phoneCtrl.clear();
+    _maxCapCtrl.text = '50';
+    _curAnimalsCtrl.text = '20';
+    _resourceNoteCtrl.clear();
     setState(() {
       _editingFoundation = null;
       _uploadedDoc = null;
       _docFileName = null;
       _approved = true;
+      _acceptingCases = true;
     });
   }
 
@@ -158,8 +177,13 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
       address: _addressCtrl.text.trim(),
       licenseNo: _licenseCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
+      phone: _phoneCtrl.text.trim(),
       location: LatLng(lat, lng),
       approved: _approved,
+      maxCapacity: int.tryParse(_maxCapCtrl.text.trim()) ?? 50,
+      currentAnimals: int.tryParse(_curAnimalsCtrl.text.trim()) ?? 0,
+      acceptingCases: _acceptingCases,
+      resourceNote: _resourceNoteCtrl.text.trim(),
       document: _uploadedDoc,
       documentUrl: _editingFoundation?.documentUrl,
     );
@@ -188,8 +212,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         _store.foundations.where((f) => !f.approved).length;
     final urgentStrays = _store.strays
         .where((s) =>
-            s.status == StrayStatus.injured ||
-            s.status == StrayStatus.sick ||
+            s.status == StrayStatus.malnourished ||
             s.status == StrayStatus.urgent)
         .length;
     return pendingFoundations + urgentStrays;
@@ -199,8 +222,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
     final pending = _store.foundations.where((f) => !f.approved).toList();
     final needCare = _store.strays
         .where((s) =>
-            s.status == StrayStatus.injured ||
-            s.status == StrayStatus.sick ||
+            s.status == StrayStatus.malnourished ||
             s.status == StrayStatus.urgent)
         .toList();
 
@@ -929,6 +951,49 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
+                _formLabel('เบอร์ติดต่อมูลนิธิ'),
+                TextFormField(
+                  controller: _phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(hintText: '02-xxx-xxxx'),
+                ),
+                _formLabel('ความจุและทรัพยากรของมูลนิธิ (สไลด์บทที่ 2.3)'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _curAnimalsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration:
+                            const InputDecoration(labelText: 'สัตว์ที่ดูแลอยู่'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _maxCapCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration:
+                            const InputDecoration(labelText: 'ความจุสูงสุด'),
+                      ),
+                    ),
+                  ],
+                ),
+                _formLabel('หมายเหตุความพร้อม / ทรัพยากร'),
+                TextFormField(
+                  controller: _resourceNoteCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'เช่น มีสัตวแพทย์ประจำและรถรับส่งฉุกเฉิน',
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeTrackColor: AppColors.green,
+                  title: const Text('เปิดรับเคสช่วยเหลือสัตว์จรจัดขณะนี้',
+                      style: TextStyle(fontSize: 13)),
+                  value: _acceptingCases,
+                  onChanged: (v) => setState(() => _acceptingCases = v),
+                ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   activeTrackColor: AppColors.green,

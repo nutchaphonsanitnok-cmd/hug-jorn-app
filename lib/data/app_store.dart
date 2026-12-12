@@ -42,6 +42,7 @@ class AppStore extends ChangeNotifier {
   final List<AdoptionRequest> adoptionRequests = [];
   final List<Foundation> foundations = [];
   final List<UserPet> userPets = [];
+  final List<ChatRoom> chatRooms = [];
   final Set<String> requestedAdoptionIds = {};
 
   int currentTab = 0;
@@ -58,6 +59,10 @@ class AppStore extends ChangeNotifier {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _userPetsSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _adoptionReqSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _usersSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _chatRoomsSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _foundationChatSub;
+  final Map<String, ChatRoom> _directRoomMap = {};
+  final Map<String, ChatRoom> _foundationRoomMap = {};
 
   /// เริ่มต้นการเชื่อมต่อ Real-time Snapshot Listeners กับ Firebase
   Future<void> initFirebase() async {
@@ -161,6 +166,9 @@ class AppStore extends ChangeNotifier {
       currentUser = null;
       role = UserRole.member;
       userPets.clear();
+      chatRooms.clear();
+      _directRoomMap.clear();
+      _foundationRoomMap.clear();
       adoptionRequests.clear();
       requestedAdoptionIds.clear();
       registeredUsers.clear();
@@ -305,6 +313,66 @@ class AppStore extends ChangeNotifier {
     } else {
       registeredUsers.clear();
     }
+
+    _listenChatRooms(user);
+  }
+
+  void _rebuildChatRooms() {
+    final merged = <String, ChatRoom>{
+      ..._directRoomMap,
+      ..._foundationRoomMap,
+    };
+    final list = merged.values.toList()
+      ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+    chatRooms
+      ..clear()
+      ..addAll(list);
+    notifyListeners();
+  }
+
+  void _listenChatRooms(AppUser user) {
+    _chatRoomsSub?.cancel();
+    _foundationChatSub?.cancel();
+    _directRoomMap.clear();
+    _foundationRoomMap.clear();
+
+    // ห้องแชทที่ผู้ใช้มีส่วนร่วมโดยตรง
+    _chatRoomsSub = _db
+        .collection('chat_rooms')
+        .where('participantUids', arrayContains: user.id)
+        .snapshots()
+        .listen(
+      (snap) {
+        _directRoomMap
+          ..clear()
+          ..addEntries(
+            snap.docs.map((d) => MapEntry(d.id, ChatRoom.fromMap(d.id, d.data()))),
+          );
+        _rebuildChatRooms();
+      },
+      onError: (Object e) => debugPrint('chat_rooms stream error: $e'),
+    );
+
+    // เจ้าหน้าที่มูลนิธิและแอดมินสามารถเห็นห้องแชทประสานงานมูลนิธิได้
+    if (user.role == UserRole.foundation || user.role == UserRole.admin) {
+      _foundationChatSub = _db
+          .collection('chat_rooms')
+          .where('roomType', isEqualTo: 'foundation')
+          .snapshots()
+          .listen(
+        (snap) {
+          _foundationRoomMap
+            ..clear()
+            ..addEntries(
+              snap.docs
+                  .map((d) => MapEntry(d.id, ChatRoom.fromMap(d.id, d.data()))),
+            );
+          _rebuildChatRooms();
+        },
+        onError: (Object e) =>
+            debugPrint('foundation chat_rooms stream error: $e'),
+      );
+    }
   }
 
   Future<void> _cancelUserScopedSubs() async {
@@ -312,10 +380,14 @@ class AppStore extends ChangeNotifier {
     await _userPetsSub?.cancel();
     await _adoptionReqSub?.cancel();
     await _usersSub?.cancel();
+    await _chatRoomsSub?.cancel();
+    await _foundationChatSub?.cancel();
     _profileSub = null;
     _userPetsSub = null;
     _adoptionReqSub = null;
     _usersSub = null;
+    _chatRoomsSub = null;
+    _foundationChatSub = null;
   }
 
   @override
@@ -711,8 +783,21 @@ class AppStore extends ChangeNotifier {
   }
 
   // ------------------------------------------------------- ระบบสัตว์เลี้ยงผู้ใช้
+  /// สร้างรหัสประจำตัวสัตว์รูปแบบ Animal ID (เช่น A0127) ตามสไลด์บทที่ 2.4 & หน้า 15
+  String generateAnimalId() {
+    final existingCodes = {for (final p in userPets) p.petCode};
+    final seed = (DateTime.now().millisecondsSinceEpoch % 8999) + 100;
+    var numCode = seed;
+    while (existingCodes.contains('A${numCode.toString().padLeft(4, '0')}')) {
+      numCode = (numCode + 1) % 9999;
+      if (numCode == 0) numCode = 1;
+    }
+    return 'A${numCode.toString().padLeft(4, '0')}';
+  }
+
   Future<String?> addUserPet(UserPet pet) async {
     final uid = currentUser?.id ?? '';
+    final ownerName = currentUser?.name ?? '';
     if (!firebaseReady) {
       userPets.insert(0, pet);
       notifyListeners();
@@ -728,13 +813,23 @@ class AppStore extends ChangeNotifier {
       }
       final toSave = UserPet(
         id: pet.id,
-        petCode: pet.petCode,
+        petCode: pet.petCode.isEmpty ? generateAnimalId() : pet.petCode,
         name: pet.name,
         type: pet.type,
         breed: pet.breed,
+        sex: pet.sex,
+        age: pet.age,
+        bodySize: pet.bodySize,
+        coatColor: pet.coatColor,
+        pattern: pet.pattern,
+        furLength: pet.furLength,
+        earType: pet.earType,
+        tailType: pet.tailType,
+        distinctiveMark: pet.distinctiveMark,
         microchipNo: pet.microchipNo,
         physicalFeatures: pet.physicalFeatures,
         ownerUid: uid,
+        ownerName: ownerName,
         imageUrl: imageUrl,
         createdAt: pet.createdAt,
       );
@@ -742,6 +837,57 @@ class AppStore extends ChangeNotifier {
       return null;
     } catch (e) {
       return 'ลงทะเบียนสัตว์เลี้ยงไม่สำเร็จ: $e';
+    }
+  }
+
+  /// แก้ไขคุณลักษณะสัตว์เลี้ยงโดยคงรหัสประจำตัว (Animal ID) เดิม (สไลด์บทที่ 2.4 หน้า 8)
+  Future<String?> updateUserPet(UserPet updated) async {
+    final uid = currentUser?.id ?? '';
+    if (!firebaseReady) {
+      final i = userPets.indexWhere((p) => p.id == updated.id);
+      if (i >= 0) {
+        userPets[i] = updated;
+        notifyListeners();
+      }
+      return null;
+    }
+    try {
+      String? imageUrl = updated.imageUrl;
+      if (updated.image != null) {
+        imageUrl = await FirebaseMediaService.uploadImage(
+          bytes: updated.image!,
+          storagePath: 'user_pets/$uid/${updated.id}.jpg',
+        );
+      }
+      final toSave = updated.copyWith(
+        ownerName: currentUser?.name ?? updated.ownerName,
+        imageUrl: imageUrl,
+        updatedAt: DateTime.now(),
+      );
+      await _db.collection('user_pets').doc(updated.id).update({
+        'petCode': toSave.petCode, // คงรหัสเดิมเสมอ
+        'ownerUid': toSave.ownerUid.isEmpty ? uid : toSave.ownerUid,
+        'name': toSave.name,
+        'type': toSave.type.name,
+        'breed': toSave.breed,
+        'sex': toSave.sex,
+        'age': toSave.age,
+        'bodySize': toSave.bodySize,
+        'coatColor': toSave.coatColor,
+        'pattern': toSave.pattern,
+        'furLength': toSave.furLength,
+        'earType': toSave.earType,
+        'tailType': toSave.tailType,
+        'distinctiveMark': toSave.distinctiveMark,
+        'microchipNo': toSave.microchipNo,
+        'physicalFeatures': toSave.physicalFeatures,
+        'ownerName': toSave.ownerName,
+        'imageUrl': toSave.imageUrl,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return null;
+    } catch (e) {
+      return 'แก้ไขข้อมูลสัตว์เลี้ยงไม่สำเร็จ: $e';
     }
   }
 
@@ -795,7 +941,7 @@ class AppStore extends ChangeNotifier {
 
       final hasUrgent = cluster.any((s) => s.status == StrayStatus.urgent);
       final hasNeedCare = cluster.any(
-        (s) => s.status == StrayStatus.injured || s.status == StrayStatus.sick,
+        (s) => s.status == StrayStatus.malnourished,
       );
 
       final String level;
@@ -855,6 +1001,15 @@ class AppStore extends ChangeNotifier {
         status: r.status,
         location: r.location,
         reportedAt: r.reportedAt,
+        animalId: r.animalId,
+        sex: r.sex,
+        bodySize: r.bodySize,
+        coatColor: r.coatColor,
+        pattern: r.pattern,
+        caseStatus: r.caseStatus,
+        confirmCount: r.confirmCount,
+        lastVerifiedAt: r.reportedAt,
+        lastUpdatedByName: currentUser?.name ?? '',
         imageUrl: imageUrl,
         reportedByUid: currentUser?.id ?? '',
         reportedByName: currentUser?.name ?? '',
@@ -864,6 +1019,40 @@ class AppStore extends ChangeNotifier {
       return null;
     } catch (e) {
       return 'บันทึกตำแหน่งสัตว์จรจัดไม่สำเร็จ: $e';
+    }
+  }
+
+  /// Crowdsourcing: ผู้ใช้ช่วยยืนยันว่ายังพบสัตว์ในพื้นที่นี้ (ลดข้อมูลล้าสมัย บทที่ 2.1)
+  Future<String?> confirmStrayReport(String id) async {
+    final target = strays.where((s) => s.id == id).firstOrNull;
+    if (target == null) return 'ไม่พบข้อมูลรายงานนี้';
+    if (!firebaseReady) return null;
+    try {
+      await _db.collection('stray_reports').doc(id).update({
+        'confirmCount': FieldValue.increment(1),
+        'lastVerifiedAt': FieldValue.serverTimestamp(),
+        'lastUpdatedByName': currentUser?.name ?? 'ผู้ใช้งาน',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return null;
+    } catch (e) {
+      return 'ยืนยันข้อมูลไม่สำเร็จ: $e';
+    }
+  }
+
+  /// อัปเดตสถานะการช่วยเหลือเคสสัตว์จรจัด ('open' | 'in_progress' | 'helped')
+  Future<String?> updateStrayCaseStatus(String id, String caseStatus) async {
+    if (!firebaseReady) return null;
+    try {
+      await _db.collection('stray_reports').doc(id).update({
+        'caseStatus': caseStatus,
+        'lastVerifiedAt': FieldValue.serverTimestamp(),
+        'lastUpdatedByName': currentUser?.name ?? 'ผู้ดูแล',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return null;
+    } catch (e) {
+      return 'อัปเดตสถานะเคสไม่สำเร็จ: $e';
     }
   }
 
@@ -920,12 +1109,22 @@ class AppStore extends ChangeNotifier {
         breed: p.breed,
         age: p.age,
         disease: p.disease,
+        animalId: p.animalId,
+        sex: p.sex,
+        bodySize: p.bodySize,
+        coatColor: p.coatColor,
+        pattern: p.pattern,
+        furLength: p.furLength,
+        earType: p.earType,
+        tailType: p.tailType,
+        distinctiveMark: p.distinctiveMark,
         lostAt: p.lostAt,
         lastSeenPlace: p.lastSeenPlace,
         contact: p.contact,
         imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
         imageUrls: imageUrls,
         ownerUid: currentUser?.id ?? '',
+        ownerName: currentUser?.name ?? '',
         status: p.status,
         signatureData: sigMap,
         seedColor: p.seedColor,
@@ -935,6 +1134,20 @@ class AppStore extends ChangeNotifier {
       return null;
     } catch (e) {
       return 'สร้างประกาศสัตว์หายไม่สำเร็จ: $e';
+    }
+  }
+
+  /// เปลี่ยนสถานะประกาศสัตว์หาย ('searching' | 'found')
+  Future<String?> updateLostPetStatus(String id, String status) async {
+    if (!firebaseReady) return null;
+    try {
+      await _db.collection('lost_pets').doc(id).update({
+        'status': status,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return null;
+    } catch (e) {
+      return 'อัปเดตสถานะประกาศไม่สำเร็จ: $e';
     }
   }
 
@@ -983,6 +1196,14 @@ class AppStore extends ChangeNotifier {
         health: p.health,
         foundationId: p.foundationId,
         location: p.location,
+        animalId: p.animalId,
+        bodySize: p.bodySize,
+        coatColor: p.coatColor,
+        pattern: p.pattern,
+        furLength: p.furLength,
+        earType: p.earType,
+        tailType: p.tailType,
+        distinctiveMark: p.distinctiveMark,
         imageUrl: imageUrl,
         createdByUid: currentUser?.id ?? '',
         status: p.status,
@@ -1079,6 +1300,131 @@ class AppStore extends ChangeNotifier {
   List<Foundation> nearestFoundations() => approvedFoundations
     ..sort((a, b) => distanceTo(a.location).compareTo(distanceTo(b.location)));
 
+  /// จัดลำดับมูลนิธิใกล้เคียงจำนวน K รายการด้วย Haversine + KNN (สไลด์บทที่ 2.2–2.3)
+  List<KnnFoundationMatch> knnFoundationsNear(
+    LatLng origin, {
+    int k = 3,
+    bool prioritizeReady = false,
+  }) =>
+      knnNearestFoundations(
+        origin,
+        approvedFoundations,
+        k: k,
+        prioritizeReady: prioritizeReady,
+      );
+
+  // --------------------------------------------------- ระบบแชทประสานงาน (บทที่ 1)
+  Future<({ChatRoom? room, String? error})> openFoundationChat(
+    Foundation foundation, {
+    String? contextTitle,
+  }) async {
+    final me = currentUser;
+    if (!firebaseReady || me == null) {
+      return (room: null, error: 'กรุณาเข้าสู่ระบบก่อนเริ่มการสนทนา');
+    }
+    final roomId = 'foundation_${foundation.id}_${me.id}';
+    final ref = _db.collection('chat_rooms').doc(roomId);
+    try {
+      final snap = await ref.get();
+      if (snap.exists && snap.data() != null) {
+        return (room: ChatRoom.fromMap(snap.id, snap.data()!), error: null);
+      }
+      final room = ChatRoom(
+        id: roomId,
+        roomType: 'foundation',
+        title: foundation.name,
+        subtitle: contextTitle ?? 'ประสานงานกับ${foundation.name}',
+        foundationId: foundation.id,
+        participantUids: [me.id, 'foundation:${foundation.id}'],
+        participantNames: {me.id: me.name, foundation.id: foundation.name},
+        createdByUid: me.id,
+        lastMessage: 'เริ่มต้นการสนทนากับ${foundation.name}',
+      );
+      await ref.set(room.toMap());
+      return (room: room, error: null);
+    } catch (e) {
+      return (room: null, error: 'ไม่สามารถเปิดห้องแชทได้: $e');
+    }
+  }
+
+  Future<({ChatRoom? room, String? error})> openDirectChat({
+    required String peerUid,
+    required String peerName,
+    String subtitle = 'สนทนาระหว่างผู้ใช้',
+  }) async {
+    final me = currentUser;
+    if (!firebaseReady || me == null) {
+      return (room: null, error: 'กรุณาเข้าสู่ระบบก่อนเริ่มการสนทนา');
+    }
+    if (peerUid.isEmpty || peerUid == me.id) {
+      return (room: null, error: 'ไม่สามารถส่งข้อความหาบัญชีของตัวเองได้');
+    }
+    final pair = [me.id, peerUid]..sort();
+    final roomId = 'direct_${pair[0]}_${pair[1]}';
+    final ref = _db.collection('chat_rooms').doc(roomId);
+    try {
+      final snap = await ref.get();
+      if (snap.exists && snap.data() != null) {
+        return (room: ChatRoom.fromMap(snap.id, snap.data()!), error: null);
+      }
+      final room = ChatRoom(
+        id: roomId,
+        roomType: 'direct',
+        title: peerName.isEmpty ? 'ผู้ใช้งาน HUG JORN' : peerName,
+        subtitle: subtitle,
+        participantUids: pair,
+        participantNames: {
+          me.id: me.name,
+          peerUid: peerName.isEmpty ? 'ผู้ใช้งาน HUG JORN' : peerName,
+        },
+        createdByUid: me.id,
+        lastMessage: 'เริ่มต้นการสนทนา',
+      );
+      await ref.set(room.toMap());
+      return (room: room, error: null);
+    } catch (e) {
+      return (room: null, error: 'ไม่สามารถเปิดห้องแชทได้: $e');
+    }
+  }
+
+  Stream<List<ChatMessage>> chatMessagesStream(String roomId) {
+    if (!firebaseReady) return const Stream.empty();
+    return _db
+        .collection('chat_rooms')
+        .doc(roomId)
+        .collection('messages')
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map((snap) =>
+            snap.docs.map((d) => ChatMessage.fromMap(d.id, d.data())).toList());
+  }
+
+  Future<String?> sendChatMessage(String roomId, String text) async {
+    final me = currentUser;
+    final clean = text.trim();
+    if (!firebaseReady || me == null) return 'กรุณาเข้าสู่ระบบก่อนส่งข้อความ';
+    if (clean.isEmpty) return null;
+    try {
+      final msgId = _newId('msg');
+      final msg = ChatMessage(
+        id: msgId,
+        senderUid: me.id,
+        senderName: me.name,
+        senderRole: me.role.name,
+        text: clean,
+      );
+      final roomRef = _db.collection('chat_rooms').doc(roomId);
+      await roomRef.collection('messages').doc(msgId).set(msg.toMap());
+      await roomRef.update({
+        'lastMessage': clean,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+      });
+      return null;
+    } catch (e) {
+      return 'ส่งข้อความไม่สำเร็จ: $e';
+    }
+  }
+
   /// คืนค่าข้อความผิดพลาด หรือ null ถ้าบันทึกสำเร็จ
   Future<String?> saveFoundation(Foundation f) async {
     final dup = foundations.any((o) =>
@@ -1172,8 +1518,13 @@ class AppStore extends ChangeNotifier {
         address: 'แขวงหัวหมาก เขตบางกะปิ กรุงเทพฯ',
         licenseNo: 'มน.0001/2565',
         email: 'contact@rakjorn.org',
+        phone: '02-310-1122',
         location: at(0.008, 0.005),
         approved: true,
+        maxCapacity: 60,
+        currentAnimals: 34,
+        acceptingCases: true,
+        resourceNote: 'มีสัตวแพทย์ประจำและรถรับส่งฉุกเฉิน',
         createdByUid: currentUser?.id ?? '',
       );
       final f2 = Foundation(
@@ -1182,8 +1533,13 @@ class AppStore extends ChangeNotifier {
         address: 'แขวงรามคำแหง เขตบางกะปิ กรุงเทพฯ',
         licenseNo: 'มน.0042/2566',
         email: 'hello@baanoon.org',
+        phone: '02-310-3344',
         location: at(0.015, -0.006),
         approved: true,
+        maxCapacity: 40,
+        currentAnimals: 36,
+        acceptingCases: true,
+        resourceNote: 'รับพักพิงและจัดหาบ้าน (ใกล้เต็ม)',
         createdByUid: currentUser?.id ?? '',
       );
       final f3 = Foundation(
@@ -1192,8 +1548,13 @@ class AppStore extends ChangeNotifier {
         address: 'เขตสวนหลวง กรุงเทพฯ',
         licenseNo: 'มน.0107/2568',
         email: 'catvolunteer@example.com',
+        phone: '089-555-7890',
         location: at(-0.012, 0.004),
         approved: false,
+        maxCapacity: 25,
+        currentAnimals: 15,
+        acceptingCases: true,
+        resourceNote: 'เน้นดูแลแมวจรและทำหมัน',
         createdByUid: currentUser?.id ?? '',
       );
       for (final f in [f1, f2, f3]) {
@@ -1205,6 +1566,10 @@ class AppStore extends ChangeNotifier {
           id: 'sample-stray-1',
           type: AnimalType.dog,
           description: 'สีน้ำตาล หน้า ม.รามคำแหง',
+          sex: 'ผู้',
+          bodySize: 'กลาง',
+          coatColor: 'น้ำตาล',
+          pattern: 'สีล้วน',
           status: StrayStatus.normal,
           location: at(0.0022, 0.0020),
           reportedAt: now.subtract(const Duration(minutes: 15)),
@@ -1217,7 +1582,11 @@ class AppStore extends ChangeNotifier {
           type: AnimalType.dog,
           description: 'สีขาวดำ ซอยรามคำแหง 24',
           symptoms: 'ผอม ไม่มีปลอกคอ ต้องการอาหาร',
-          status: StrayStatus.sick,
+          sex: 'เมีย',
+          bodySize: 'กลาง',
+          coatColor: 'ขาว-ดำ',
+          pattern: 'ด่าง',
+          status: StrayStatus.malnourished,
           location: at(0.0028, 0.0026),
           reportedAt: now.subtract(const Duration(minutes: 45)),
           reportedByUid: currentUser?.id ?? '',
@@ -1228,8 +1597,12 @@ class AppStore extends ChangeNotifier {
           id: 'sample-stray-3',
           type: AnimalType.cat,
           description: 'สีเทา ขาหลังมีแผล',
-          symptoms: 'มีแผลถลอกที่ขาหลังซ้าย',
-          status: StrayStatus.injured,
+          symptoms: 'มีแผลถลอกที่ขาหลังซ้าย ต้องการความช่วยเหลือเร่งด่วน',
+          sex: 'ผู้',
+          bodySize: 'เล็ก',
+          coatColor: 'เทา',
+          pattern: 'สีล้วน',
+          status: StrayStatus.urgent,
           location: at(0.0019, 0.0029),
           reportedAt: now.subtract(const Duration(hours: 1)),
           reportedByUid: currentUser?.id ?? '',
@@ -1240,8 +1613,12 @@ class AppStore extends ChangeNotifier {
           id: 'sample-stray-4',
           type: AnimalType.cat,
           description: 'สีส้มลายเสือ หลัง กกท.',
-          symptoms: 'ขาหลังเจ็บ เดินกะเผลก',
-          status: StrayStatus.injured,
+          symptoms: 'ผอมโซ ขาดอาหาร ต้องการอาหารและน้ำ',
+          sex: 'เมีย',
+          bodySize: 'เล็ก',
+          coatColor: 'ส้ม',
+          pattern: 'ลายเสือ',
+          status: StrayStatus.malnourished,
           location: at(-0.0032, 0.0025),
           reportedAt: now.subtract(const Duration(hours: 2)),
           reportedByUid: currentUser?.id ?? '',
@@ -1256,11 +1633,18 @@ class AppStore extends ChangeNotifier {
       final sampleAdoptions = [
         AdoptionPet(
           id: 'sample-adopt-1',
+          animalId: 'A0101',
           name: 'ข้าวตัง',
           type: AnimalType.dog,
           breed: 'พันธุ์ผสม',
           age: '1 ปี',
           sex: 'ผู้',
+          bodySize: 'กลาง',
+          coatColor: 'น้ำตาล',
+          pattern: 'สีล้วน',
+          furLength: 'ขนสั้น',
+          earType: 'หูตก',
+          tailType: 'หางม้วน',
           vaccinated: true,
           sterilized: false,
           health: 'แข็งแรง ร่าเริง เข้ากับเด็กได้ดี',
@@ -1270,11 +1654,18 @@ class AppStore extends ChangeNotifier {
         ),
         AdoptionPet(
           id: 'sample-adopt-2',
+          animalId: 'A0102',
           name: 'ส้มจี๊ด',
           type: AnimalType.cat,
           breed: 'แมวส้ม',
           age: '6 เดือน',
           sex: 'เมีย',
+          bodySize: 'เล็ก',
+          coatColor: 'ส้ม',
+          pattern: 'ลายเสือ',
+          furLength: 'ขนสั้น',
+          earType: 'หูตั้ง',
+          tailType: 'หางยาวตรง',
           vaccinated: true,
           sterilized: true,
           health: 'สุขภาพดี ขี้อ้อน',

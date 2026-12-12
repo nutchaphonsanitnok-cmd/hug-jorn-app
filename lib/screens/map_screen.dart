@@ -11,20 +11,21 @@ import '../utils/format.dart';
 import '../utils/haversine.dart';
 import '../widgets/common.dart';
 import '../widgets/map_style.dart';
+import 'chat_screen.dart';
 import 'home_shell.dart';
 
 const Color _googleBlue = Color(0xFF1A73E8);
 
+/// สีหมุดตามสไลด์บทที่ 2.3 (หน้า 5): เขียว = ปกติ, ส้ม = ขาดอาหาร/ทุพโภชนาการ, แดง = บาดเจ็บ/เร่งด่วน
 Color pinColor(StrayStatus s) => switch (s) {
-      StrayStatus.normal => const Color(0xFF34A853), // เขียวสบายตาแบบ Google
-      StrayStatus.injured => const Color(0xFFFBBC04), // เหลืองอำพัน
-      StrayStatus.sick => const Color(0xFFFA7B17), // ส้ม
-      StrayStatus.urgent => const Color(0xFFEA4335), // แดงฉุกเฉิน
+      StrayStatus.normal => const Color(0xFF34A853), // เขียว: สภาพปกติ
+      StrayStatus.malnourished => const Color(0xFFFA7B17), // ส้ม: ขาดอาหาร/ทุพโภชนาการ
+      StrayStatus.urgent => const Color(0xFFEA4335), // แดง: บาดเจ็บ/เร่งด่วน
     };
 
 Color statusColor(StrayStatus s) => pinColor(s);
 
-enum _QuickFilter { all, urgentCare, dog, cat }
+enum _QuickFilter { all, urgent, malnourished, dog, cat }
 
 /// หน้าแผนที่สไตล์ Google Maps: เต็มจอ สะอาดตา ค้นหาและกรองง่าย พร้อมสลับเลเยอร์ได้
 class MapScreen extends StatefulWidget {
@@ -91,9 +92,8 @@ class _MapScreenState extends State<MapScreen> {
     return _store.strayByDistance().where((s) {
       final matchesFilter = switch (_filter) {
         _QuickFilter.all => true,
-        _QuickFilter.urgentCare => s.status == StrayStatus.urgent ||
-            s.status == StrayStatus.injured ||
-            s.status == StrayStatus.sick,
+        _QuickFilter.urgent => s.status == StrayStatus.urgent,
+        _QuickFilter.malnourished => s.status == StrayStatus.malnourished,
         _QuickFilter.dog => s.type == AnimalType.dog,
         _QuickFilter.cat => s.type == AnimalType.cat,
       };
@@ -682,9 +682,17 @@ class _MapScreenState extends State<MapScreen> {
           _FloatingFilterPill(
             icon: Icons.medical_services_outlined,
             iconColor: const Color(0xFFEA4335),
-            label: 'บาดเจ็บ/ฉุกเฉิน',
-            selected: _filter == _QuickFilter.urgentCare,
-            onTap: () => setState(() => _filter = _QuickFilter.urgentCare),
+            label: 'บาดเจ็บ/เร่งด่วน',
+            selected: _filter == _QuickFilter.urgent,
+            onTap: () => setState(() => _filter = _QuickFilter.urgent),
+          ),
+          const SizedBox(width: 8),
+          _FloatingFilterPill(
+            icon: Icons.restaurant_outlined,
+            iconColor: const Color(0xFFFA7B17),
+            label: 'ขาดอาหาร',
+            selected: _filter == _QuickFilter.malnourished,
+            onTap: () => setState(() => _filter = _QuickFilter.malnourished),
           ),
           const SizedBox(width: 8),
           _FloatingFilterPill(
@@ -1234,15 +1242,34 @@ class _FoundationPreviewCard extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
-                Text(
-                  foundation.email,
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                Expanded(
+                  child: TagChip(
+                    foundation.readinessLabel,
+                    color: foundation.isReady
+                        ? const Color(0xFFDCF5E3)
+                        : const Color(0xFFFFE4C4),
+                  ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 6),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    foregroundColor: AppColors.brown,
+                    side: const BorderSide(color: Color(0xFFDADCE0)),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: () => openChatWithFoundation(context, foundation),
+                  icon: const Icon(Icons.chat_bubble_outline, size: 15),
+                  label: const Text('แชท',
+                      style: TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(width: 6),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     backgroundColor: _googleBlue,
                     foregroundColor: Colors.white,
                     shape: const StadiumBorder(),
@@ -1252,10 +1279,10 @@ class _FoundationPreviewCard extends StatelessWidget {
                     title: foundation.name,
                     location: foundation.location,
                   ),
-                  icon: const Icon(Icons.directions, size: 16),
-                  label: const Text('นำทางไปมูลนิธิ',
+                  icon: const Icon(Icons.directions, size: 15),
+                  label: const Text('นำทาง',
                       style: TextStyle(
-                          fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          fontSize: 12, fontWeight: FontWeight.w600)),
                 ),
               ],
             ),
@@ -1291,13 +1318,6 @@ class _MiniIconBtn extends StatelessWidget {
 
 void showStrayDetail(BuildContext context, StrayReport r) {
   final store = AppStore.instance;
-  final nearest = store.nearestFoundations();
-  final nearestFoundation = nearest.isEmpty
-      ? null
-      : (nearest
-            ..sort((a, b) => distanceBetween(a.location, r.location)
-                .compareTo(distanceBetween(b.location, r.location))))
-          .first;
 
   showModalBottomSheet(
     context: context,
@@ -1305,77 +1325,275 @@ void showStrayDetail(BuildContext context, StrayReport r) {
     backgroundColor: AppColors.cream,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (ctx) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            PhotoBox(
-                bytes: r.image,
-                imageUrl: r.imageUrl,
-                height: 180,
-                width: double.infinity,
-                radius: 16),
-            const SizedBox(height: 14),
-            Text(r.title,
-                style:
-                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              TagChip(r.type.label),
-              TagChip(r.status.label,
-                  color: pinColor(r.status).withValues(alpha: 0.35)),
-              TagChip('ห่าง ${formatDistance(store.distanceTo(r.location))}'),
-            ]),
-            if (r.symptoms.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text('อาการเบื้องต้น: ${r.symptoms}'),
-            ],
-            const SizedBox(height: 6),
-            Text('แจ้งเมื่อ ${timeAgo(r.reportedAt)}',
-                style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: _googleBlue,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () => MapLauncher.showNavigationSheet(
-                ctx,
-                title: r.title,
-                location: r.location,
-              ),
-              icon: const Icon(Icons.directions),
-              label: const Text('นำทางไปยังจุดที่พบ (Google / Apple Maps)'),
+    builder: (ctx) => ListenableBuilder(
+      listenable: store,
+      builder: (ctx, _) {
+        final current =
+            store.strays.where((s) => s.id == r.id).firstOrNull ?? r;
+        final knnFoundations = store.knnFoundationsNear(
+          current.location,
+          k: 3,
+          prioritizeReady: true,
+        );
+        final me = store.currentUser;
+        final canUpdateCaseStatus = me != null &&
+            (me.role == UserRole.admin ||
+                me.role == UserRole.foundation ||
+                me.id == current.reportedByUid);
+
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
             ),
-            if (nearestFoundation != null) ...[
-              const Divider(height: 28),
-              const Text('มูลนิธิที่ใกล้จุดนี้ที่สุด',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.home_work_outlined,
-                    color: _googleBlue),
-                title: Text(nearestFoundation.name),
-                subtitle: Text(
-                    '${formatDistance(distanceBetween(nearestFoundation.location, r.location))} · ${nearestFoundation.email}'),
-                trailing: IconButton(
-                  tooltip: 'นำทางไปมูลนิธิ',
-                  icon: const Icon(Icons.directions_outlined,
-                      color: _googleBlue),
-                  onPressed: () => MapLauncher.showNavigationSheet(
-                    ctx,
-                    title: nearestFoundation.name,
-                    location: nearestFoundation.location,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.border,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 12),
+                  PhotoBox(
+                    bytes: current.image,
+                    imageUrl: current.imageUrl,
+                    height: 180,
+                    width: double.infinity,
+                    radius: 16,
+                  ),
+                  const SizedBox(height: 14),
+                  Text(current.title,
+                      style: const TextStyle(
+                          fontSize: 20, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    TagChip(current.type.label),
+                    TagChip(current.status.label,
+                        color: pinColor(current.status).withValues(alpha: 0.25)),
+                    TagChip(
+                      current.caseStatusLabel,
+                      color: current.caseStatus == 'helped'
+                          ? const Color(0xFFDCF5E3)
+                          : const Color(0xFFE8F0FE),
+                    ),
+                    TagChip(
+                        'ห่าง ${formatDistance(store.distanceTo(current.location))}'),
+                    if (current.coatColor.isNotEmpty)
+                      TagChip('สี${current.coatColor}',
+                          color: AppColors.yellow),
+                    if (current.bodySize.isNotEmpty)
+                      TagChip('ขนาด${current.bodySize}',
+                          color: const Color(0xFFD6E8ED)),
+                    if (current.sex.isNotEmpty && current.sex != 'ไม่ระบุ')
+                      TagChip('เพศ${current.sex}', color: AppColors.beige),
+                  ]),
+                  if (current.symptoms.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text('อาการเบื้องต้น: ${current.symptoms}'),
+                  ],
+                  const SizedBox(height: 6),
+                  Text(
+                    'แจ้งเมื่อ ${timeAgo(current.reportedAt)} · ยืนยันพบแล้ว ${current.confirmCount} ครั้ง'
+                    '${current.lastVerifiedAt != null ? ' (อัปเดตล่าสุด ${timeAgo(current.lastVerifiedAt!)})' : ''}',
+                    style:
+                        const TextStyle(color: AppColors.muted, fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Crowdsourcing: ยืนยันข้อมูล / อัปเดตสถานะเคสร่วมกัน (สไลด์ 2.1)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.brown,
+                          side: const BorderSide(color: AppColors.border),
+                          shape: const StadiumBorder(),
+                        ),
+                        onPressed: () async {
+                          final err =
+                              await store.confirmStrayReport(current.id);
+                          if (ctx.mounted) {
+                            showSnack(
+                              ctx,
+                              err ??
+                                  'ขอบคุณที่ช่วยยืนยันข้อมูลล่าสุด (ลดข้อมูลล้าสมัย)',
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.verified_outlined, size: 17),
+                        label: const Text('ยืนยันว่ายังพบอยู่ (+1)'),
+                      ),
+                      if (canUpdateCaseStatus)
+                        PopupMenuButton<String>(
+                          onSelected: (nextStatus) async {
+                            final err = await store.updateStrayCaseStatus(
+                                current.id, nextStatus);
+                            if (ctx.mounted) {
+                              showSnack(ctx, err ?? 'อัปเดตสถานะเคสเรียบร้อย');
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                                value: 'open', child: Text('รอการช่วยเหลือ')),
+                            PopupMenuItem(
+                                value: 'in_progress',
+                                child: Text('กำลังเข้าช่วยเหลือ')),
+                            PopupMenuItem(
+                                value: 'helped',
+                                child: Text('ช่วยเหลือเรียบร้อยแล้ว')),
+                          ],
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE2EAC7),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.sync,
+                                    size: 16, color: AppColors.brown),
+                                SizedBox(width: 6),
+                                Text(
+                                  'อัปเดตสถานะเคส',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.brown,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _googleBlue,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => MapLauncher.showNavigationSheet(
+                      ctx,
+                      title: current.title,
+                      location: current.location,
+                    ),
+                    icon: const Icon(Icons.directions),
+                    label: const Text('นำทางไปยังจุดที่พบ (Google / Apple Maps)'),
+                  ),
+
+                  // KNN Top-3 มูลนิธิใกล้เคียง + พิจารณาความพร้อม/ทรัพยากร (สไลด์ 2.2 & 2.3)
+                  if (knnFoundations.isNotEmpty) ...[
+                    const Divider(height: 28),
+                    Text(
+                      'มูลนิธิใกล้จุดนี้ที่สุด (KNN: K=${knnFoundations.length} + ความพร้อม)',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 14),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final m in knnFoundations)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: AppCard(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 14,
+                                    backgroundColor: const Color(0xFFE8F0FE),
+                                    child: Text(
+                                      '#${m.rank}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: _googleBlue,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          m.foundation.name,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 13.5),
+                                        ),
+                                        Text(
+                                          'ห่าง ${formatDistance(m.distanceMeters)} · ${m.foundation.readinessLabel}',
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'แชทประสานงานกับมูลนิธิ',
+                                    icon: const Icon(Icons.chat_bubble_outline,
+                                        size: 20, color: AppColors.berry),
+                                    onPressed: () {
+                                      Navigator.pop(ctx);
+                                      openChatWithFoundation(
+                                        context,
+                                        m.foundation,
+                                        contextTitle:
+                                            'ประสานงานเคส: ${current.title}',
+                                      );
+                                    },
+                                  ),
+                                  IconButton(
+                                    tooltip: 'นำทางไปมูลนิธิ',
+                                    icon: const Icon(Icons.directions_outlined,
+                                        size: 20, color: _googleBlue),
+                                    onPressed: () =>
+                                        MapLauncher.showNavigationSheet(
+                                      ctx,
+                                      title: m.foundation.name,
+                                      location: m.foundation.location,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (m.foundation.resourceNote.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'ทรัพยากร: ${m.foundation.resourceNote}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: AppColors.muted),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
               ),
-            ],
-          ],
-        ),
-      ),
+            ),
+          ),
+        );
+      },
     ),
   );
 }

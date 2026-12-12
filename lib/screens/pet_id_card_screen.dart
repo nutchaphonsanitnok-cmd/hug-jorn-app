@@ -1,0 +1,652 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../data/app_store.dart';
+import '../models/models.dart';
+import '../theme.dart';
+import '../utils/format.dart';
+import '../widgets/common.dart';
+import 'add_lost_pet_screen.dart';
+
+/// หน้าบัตรประจำตัวสัตว์เลี้ยง (Pet ID Card — สไลด์บทที่ 2.4 หน้า 7–8 และ Mockup หน้า 15)
+/// รองรับการแก้ไขคุณลักษณะทางกายภาพโดยคงรหัส Animal ID เดิม และส่งต่อสร้างประกาศสัตว์หายได้ทันที
+class PetIdCardScreen extends StatelessWidget {
+  const PetIdCardScreen({super.key, required this.petId});
+  final String petId;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = AppStore.instance;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final pet = store.userPets.where((p) => p.id == petId).firstOrNull;
+        if (pet == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('บัตรประจำตัวสัตว์เลี้ยง')),
+            body: const Center(child: Text('ไม่พบข้อมูลสัตว์เลี้ยง')),
+          );
+        }
+
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('บัตรประจำตัวสัตว์เลี้ยง'),
+            actions: [
+              IconButton(
+                tooltip: 'แก้ไขคุณลักษณะ (คงรหัสเดิม)',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => openRegisterOrEditPetSheet(
+                  context,
+                  store: store,
+                  existing: pet,
+                ),
+              ),
+            ],
+          ),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+            children: [
+              // การ์ดบัตรประจำตัวสัตว์เลี้ยง HUG JORN
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.border, width: 1.5),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // แถบหัวบัตร
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 14),
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [Color(0xFF8DC9D9), Color(0xFFBED37F)],
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.badge_outlined,
+                              color: AppColors.brown, size: 24),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'HUG JORN PET IDENTITY CARD',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
+                                    color: AppColors.brown,
+                                  ),
+                                ),
+                                Text(
+                                  'ระเบียนอัตลักษณ์สัตว์เลี้ยง',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.brown,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              'Animal ID: ${pet.petCode}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.brown,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // เนื้อหาในบัตร
+                    Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              PhotoBox(
+                                bytes: pet.image,
+                                imageUrl: pet.imageUrl,
+                                width: 92,
+                                height: 92,
+                                radius: 16,
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      pet.name,
+                                      style: const TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.brown,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        TagChip(pet.type.label),
+                                        if (pet.sex.isNotEmpty)
+                                          TagChip('เพศ${pet.sex}',
+                                              color: AppColors.yellow),
+                                        if (pet.bodySize.isNotEmpty)
+                                          TagChip('ขนาด${pet.bodySize}',
+                                              color: const Color(0xFFD6E8ED)),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 26, color: AppColors.border),
+                          const Text(
+                            'คุณลักษณะทางกายภาพและอัตลักษณ์เฉพาะตัว',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 14),
+                          ),
+                          const SizedBox(height: 10),
+                          _row('รหัสประจำตัวสัตว์ (คงเดิม)', pet.petCode),
+                          _row('สายพันธุ์', pet.breed),
+                          _row('อายุ', pet.age),
+                          _row('สีขน',
+                              pet.coatColor.isEmpty ? 'ไม่ระบุ' : pet.coatColor),
+                          _row('ลวดลาย',
+                              pet.pattern.isEmpty ? 'ไม่ระบุ' : pet.pattern),
+                          _row('ความยาวขน',
+                              pet.furLength.isEmpty ? 'ไม่ระบุ' : pet.furLength),
+                          _row('ลักษณะหู',
+                              pet.earType.isEmpty ? 'ไม่ระบุ' : pet.earType),
+                          _row('ลักษณะหาง',
+                              pet.tailType.isEmpty ? 'ไม่ระบุ' : pet.tailType),
+                          _row(
+                              'ตำหนิ / รอยแผล',
+                              pet.distinctiveMark.isEmpty
+                                  ? 'ไม่มี / ไม่ระบุ'
+                                  : pet.distinctiveMark),
+                          _row('เลขไมโครชิป', pet.microchipNo),
+                          if (pet.physicalFeatures.isNotEmpty)
+                            _row('รายละเอียดเพิ่มเติม', pet.physicalFeatures),
+                          const Divider(height: 26, color: AppColors.border),
+                          _row(
+                              'เจ้าของ / ผู้ดูแล',
+                              pet.ownerName.isNotEmpty
+                                  ? pet.ownerName
+                                  : (store.currentUser?.name ?? '-')),
+                          _row('วันที่ลงทะเบียน', thaiDate(pet.createdAt)),
+                          _row('วันที่ปรับปรุงล่าสุด', thaiDate(pet.updatedAt)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF6F1E7),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline, size: 18, color: AppColors.muted),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'รหัสประจำตัวสัตว์ (Animal ID) ใช้อ้างอิงระเบียนและรักษาความต่อเนื่องของข้อมูล สามารถแก้ไขคุณลักษณะตามการเปลี่ยนแปลงของสัตว์โดยคงรหัสเดิมได้ (ไม่ใช่หลักฐานยืนยันตัวสัตว์โดยลำพัง)',
+                        style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF8DC9D9),
+                  foregroundColor: AppColors.brown,
+                ),
+                onPressed: () => openRegisterOrEditPetSheet(
+                  context,
+                  store: store,
+                  existing: pet,
+                ),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('แก้ไขคุณลักษณะ (คงรหัสเดิม)'),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  foregroundColor: AppColors.berry,
+                  side: const BorderSide(color: AppColors.pink),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => AddLostPetScreen(fromUserPet: pet),
+                  ),
+                ),
+                icon: const Icon(Icons.campaign_outlined),
+                label: const Text('สร้างประกาศตามหาสัตว์เลี้ยงนี้ทันที'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _row(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.brown,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// เปิด Bottom Sheet สำหรับลงทะเบียนสัตว์เลี้ยงใหม่ หรือแก้ไขข้อมูลเดิมโดยคง Animal ID
+void openRegisterOrEditPetSheet(
+  BuildContext context, {
+  required AppStore store,
+  UserPet? existing,
+}) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.cream,
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (_) => _RegisterOrEditPetSheet(
+      store: store,
+      parentContext: context,
+      existing: existing,
+    ),
+  );
+}
+
+class _RegisterOrEditPetSheet extends StatefulWidget {
+  const _RegisterOrEditPetSheet({
+    required this.store,
+    required this.parentContext,
+    this.existing,
+  });
+
+  final AppStore store;
+  final BuildContext parentContext;
+  final UserPet? existing;
+
+  @override
+  State<_RegisterOrEditPetSheet> createState() =>
+      _RegisterOrEditPetSheetState();
+}
+
+class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
+  late final _nameCtrl = TextEditingController(text: widget.existing?.name);
+  late final _breedCtrl = TextEditingController(text: widget.existing?.breed);
+  late final _ageCtrl = TextEditingController(
+    text: widget.existing?.age == 'ไม่ระบุ' ? '' : widget.existing?.age,
+  );
+  late final _markCtrl =
+      TextEditingController(text: widget.existing?.distinctiveMark);
+  late final _chipCtrl = TextEditingController(
+    text: widget.existing?.microchipNo == 'ไม่มี'
+        ? ''
+        : widget.existing?.microchipNo,
+  );
+  late final _featureCtrl =
+      TextEditingController(text: widget.existing?.physicalFeatures);
+
+  late AnimalType _type = widget.existing?.type ?? AnimalType.dog;
+  late String _sex = widget.existing?.sex ?? 'ผู้';
+  late String _bodySize = widget.existing?.bodySize ?? 'กลาง';
+  late String _coatColor = widget.existing?.coatColor ?? 'น้ำตาล';
+  late String _pattern = widget.existing?.pattern ?? '';
+  late String _furLength = widget.existing?.furLength ?? '';
+  late String _earType = widget.existing?.earType ?? '';
+  late String _tailType = widget.existing?.tailType ?? '';
+  Uint8List? _imageBytes;
+  bool _saving = false;
+
+  bool get _isEdit => widget.existing != null;
+
+  @override
+  void dispose() {
+    for (final c in [
+      _nameCtrl,
+      _breedCtrl,
+      _ageCtrl,
+      _markCtrl,
+      _chipCtrl,
+      _featureCtrl,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_nameCtrl.text.trim().isEmpty || _breedCtrl.text.trim().isEmpty) {
+      showSnack(widget.parentContext, 'กรุณากรอกชื่อสัตว์เลี้ยงและสายพันธุ์');
+      return;
+    }
+    if (_coatColor.isEmpty) {
+      showSnack(widget.parentContext, 'กรุณาเลือกสีขน');
+      return;
+    }
+
+    setState(() => _saving = true);
+    String? err;
+    String code;
+
+    if (_isEdit) {
+      final orig = widget.existing!;
+      code = orig.petCode;
+      err = await widget.store.updateUserPet(
+        orig.copyWith(
+          name: _nameCtrl.text.trim(),
+          type: _type,
+          breed: _breedCtrl.text.trim(),
+          sex: _sex,
+          age: _ageCtrl.text.trim().isEmpty ? 'ไม่ระบุ' : _ageCtrl.text.trim(),
+          bodySize: _bodySize,
+          coatColor: _coatColor,
+          pattern: _pattern,
+          furLength: _furLength,
+          earType: _earType,
+          tailType: _tailType,
+          distinctiveMark: _markCtrl.text.trim(),
+          microchipNo:
+              _chipCtrl.text.trim().isEmpty ? 'ไม่มี' : _chipCtrl.text.trim(),
+          physicalFeatures: _featureCtrl.text.trim(),
+          image: _imageBytes,
+        ),
+      );
+    } else {
+      code = widget.store.generateAnimalId();
+      err = await widget.store.addUserPet(
+        UserPet(
+          id: widget.store.newId('up'),
+          petCode: code,
+          name: _nameCtrl.text.trim(),
+          type: _type,
+          breed: _breedCtrl.text.trim(),
+          sex: _sex,
+          age: _ageCtrl.text.trim().isEmpty ? 'ไม่ระบุ' : _ageCtrl.text.trim(),
+          bodySize: _bodySize,
+          coatColor: _coatColor,
+          pattern: _pattern,
+          furLength: _furLength,
+          earType: _earType,
+          tailType: _tailType,
+          distinctiveMark: _markCtrl.text.trim(),
+          microchipNo:
+              _chipCtrl.text.trim().isEmpty ? 'ไม่มี' : _chipCtrl.text.trim(),
+          physicalFeatures: _featureCtrl.text.trim(),
+          image: _imageBytes,
+        ),
+      );
+    }
+
+    if (!mounted) return;
+    setState(() => _saving = false);
+
+    if (err != null) {
+      if (widget.parentContext.mounted) showSnack(widget.parentContext, err);
+      return;
+    }
+    Navigator.pop(context);
+    if (widget.parentContext.mounted) {
+      showSnack(
+        widget.parentContext,
+        _isEdit
+            ? 'อัปเดตคุณลักษณะสำเร็จ (คงรหัสเดิม: $code)'
+            : 'ลงทะเบียนสัตว์เลี้ยงสำเร็จ (Animal ID: $code)',
+      );
+    }
+  }
+
+  Widget _chipPicker(
+    List<String> options,
+    String selected,
+    ValueChanged<String> onSelected, {
+    bool allowClear = false,
+  }) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final opt in options)
+          ChoiceChip(
+            label: Text(opt, style: const TextStyle(fontSize: 12.5)),
+            selected: selected == opt,
+            onSelected: (v) =>
+                onSelected((!v && allowClear) ? '' : opt),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.88,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              20, 16, 20, MediaQuery.of(context).viewInsets.bottom + 16),
+          child: Column(
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _isEdit
+                          ? 'แก้ไขข้อมูลอัตลักษณ์ (${widget.existing!.petCode})'
+                          : 'ลงทะเบียนสัตว์เลี้ยง (ข้อมูลอัตลักษณ์)',
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: ListView(
+                  children: [
+                    const FieldLabel('รูปภาพสัตว์เลี้ยง'),
+                    ImagePickBox(
+                      bytes: _imageBytes,
+                      height: 120,
+                      label: _isEdit
+                          ? 'แตะเพื่อเปลี่ยนรูปภาพสัตว์เลี้ยง'
+                          : 'ถ่ายรูป / อัปโหลดรูปสัตว์เลี้ยง',
+                      onPicked: (b) => setState(() => _imageBytes = b),
+                    ),
+                    const FieldLabel('ประเภทสัตว์ *'),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final t in AnimalType.values)
+                          ChoiceChip(
+                            label: Text(t.label),
+                            selected: _type == t,
+                            onSelected: (_) => setState(() => _type = t),
+                          ),
+                      ],
+                    ),
+                    const FieldLabel('ชื่อสัตว์เลี้ยง *'),
+                    TextField(
+                      controller: _nameCtrl,
+                      decoration: const InputDecoration(
+                          hintText: 'เช่น มอมแมม, ข้าวตัง'),
+                    ),
+                    const FieldLabel('สายพันธุ์ *'),
+                    TextField(
+                      controller: _breedCtrl,
+                      decoration: const InputDecoration(
+                          hintText: 'เช่น ไทย, เปอร์เซีย, พันธุ์ผสม'),
+                    ),
+                    const FieldLabel('เพศ *'),
+                    _chipPicker(
+                      AnimalIdentityOptions.sexes,
+                      _sex,
+                      (v) => setState(() => _sex = v),
+                    ),
+                    const FieldLabel('ขนาดลำตัว *'),
+                    _chipPicker(
+                      AnimalIdentityOptions.bodySizes,
+                      _bodySize,
+                      (v) => setState(() => _bodySize = v),
+                    ),
+                    const FieldLabel('สีขน *'),
+                    _chipPicker(
+                      AnimalIdentityOptions.coatColors,
+                      _coatColor,
+                      (v) => setState(() => _coatColor = v),
+                    ),
+                    const FieldLabel('อายุ'),
+                    TextField(
+                      controller: _ageCtrl,
+                      decoration:
+                          const InputDecoration(hintText: 'เช่น 2 ปี, 6 เดือน'),
+                    ),
+                    const FieldLabel('ลวดลาย (เพิ่มเติม)'),
+                    _chipPicker(
+                      AnimalIdentityOptions.patterns,
+                      _pattern,
+                      (v) => setState(() => _pattern = v),
+                      allowClear: true,
+                    ),
+                    const FieldLabel('ความยาวขน (เพิ่มเติม)'),
+                    _chipPicker(
+                      AnimalIdentityOptions.furLengths,
+                      _furLength,
+                      (v) => setState(() => _furLength = v),
+                      allowClear: true,
+                    ),
+                    const FieldLabel('ลักษณะหู (เพิ่มเติม)'),
+                    _chipPicker(
+                      AnimalIdentityOptions.earTypes,
+                      _earType,
+                      (v) => setState(() => _earType = v),
+                      allowClear: true,
+                    ),
+                    const FieldLabel('ลักษณะหาง (เพิ่มเติม)'),
+                    _chipPicker(
+                      AnimalIdentityOptions.tailTypes,
+                      _tailType,
+                      (v) => setState(() => _tailType = v),
+                      allowClear: true,
+                    ),
+                    const FieldLabel('ตำหนิ / รอยแผลเป็นเฉพาะตัว'),
+                    TextField(
+                      controller: _markCtrl,
+                      decoration: const InputDecoration(
+                          hintText: 'เช่น ปานขาวหน้าอก หูแหว่งข้างซ้าย'),
+                    ),
+                    const FieldLabel('เลขไมโครชิป (ถ้ามี)'),
+                    TextField(
+                      controller: _chipCtrl,
+                      decoration: const InputDecoration(
+                          hintText: 'เช่น 900115xxxxxxxxx'),
+                    ),
+                    const FieldLabel('หมายเหตุอัตลักษณ์เพิ่มเติม'),
+                    TextField(
+                      controller: _featureCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                          hintText: 'ข้อมูลอื่น ๆ ที่ช่วยระบุตัวสัตว์'),
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2.4),
+                            )
+                          : Text(_isEdit
+                              ? 'บันทึกการแก้ไข (คงรหัสเดิม)'
+                              : 'บันทึกการลงทะเบียน'),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -94,6 +94,10 @@ class _StrayReportFormState extends State<StrayReportForm> {
   late LatLng _pin = _store.userLocation;
   bool _pinConfirmed = false;
   AnimalType _type = AnimalType.dog;
+  String _sex = 'ไม่ระบุ';
+  String _bodySize = '';
+  String _coatColor = '';
+  String _pattern = '';
   StrayStatus? _status;
   Uint8List? _image;
   bool _saving = false;
@@ -122,6 +126,10 @@ class _StrayReportFormState extends State<StrayReportForm> {
       _pin = _store.userLocation;
       _pinConfirmed = false;
       _type = AnimalType.dog;
+      _sex = 'ไม่ระบุ';
+      _bodySize = '';
+      _coatColor = '';
+      _pattern = '';
       _status = null;
       _image = null;
       _desc.clear();
@@ -148,6 +156,10 @@ class _StrayReportFormState extends State<StrayReportForm> {
       type: _type,
       description: _desc.text.trim(),
       symptoms: _symptoms.text.trim(),
+      sex: _sex,
+      bodySize: _bodySize,
+      coatColor: _coatColor,
+      pattern: _pattern,
       status: _status!,
       location: _pin,
       reportedAt: DateTime.now(),
@@ -303,28 +315,69 @@ class _StrayReportFormState extends State<StrayReportForm> {
               ),
           ],
         ),
-        const FieldLabel('ลักษณะ *'),
+        const FieldLabel('สีขน / ขนาด / เพศ (ช่วยกรองและจับคู่ข้อมูล)'),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final c in AnimalIdentityOptions.coatColors)
+              ChoiceChip(
+                label: Text(c, style: const TextStyle(fontSize: 12)),
+                selected: _coatColor == c,
+                onSelected: (v) => setState(() => _coatColor = v ? c : ''),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final sz in AnimalIdentityOptions.bodySizes)
+              ChoiceChip(
+                label: Text('ขนาด$sz', style: const TextStyle(fontSize: 12)),
+                selected: _bodySize == sz,
+                onSelected: (v) => setState(() => _bodySize = v ? sz : ''),
+              ),
+            for (final sx in const ['ผู้', 'เมีย'])
+              ChoiceChip(
+                label: Text('เพศ$sx', style: const TextStyle(fontSize: 12)),
+                selected: _sex == sx,
+                onSelected: (v) => setState(() => _sex = v ? sx : 'ไม่ระบุ'),
+              ),
+          ],
+        ),
+        const FieldLabel('ลักษณะเด่น *'),
         TextField(
           controller: _desc,
           decoration:
               const InputDecoration(hintText: 'เช่น สีน้ำตาล ปลอกคอสีแดง'),
         ),
-        const FieldLabel('อาการเบื้องต้น'),
+        const FieldLabel('อาการของสัตว์'),
         TextField(
           controller: _symptoms,
           maxLines: 2,
           decoration: const InputDecoration(
-              hintText: 'เช่น มีแผลที่ขา ผอม ไม่มีแรง (ถ้ามี)'),
+              hintText: 'เช่น บาดเจ็บ ขาเจ็บ ผอม ขนร่วง อ่อนแรง (ถ้ามี)'),
         ),
-        const FieldLabel('สถานะ / ระดับความรุนแรง *'),
+        const FieldLabel('ประเมินสภาพสัตว์ / ระดับความเร่งด่วน *'),
         Wrap(
           spacing: 8,
+          runSpacing: 6,
           children: [
             for (final s in StrayStatus.values)
               ChoiceChip(
+                avatar: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: statusColor(s),
+                    shape: BoxShape.circle,
+                  ),
+                ),
                 label: Text(s.label),
                 selected: _status == s,
-                selectedColor: statusColor(s).withValues(alpha: 0.6),
+                selectedColor: statusColor(s).withValues(alpha: 0.28),
                 onSelected: (_) => setState(() => _status = s),
               ),
           ],

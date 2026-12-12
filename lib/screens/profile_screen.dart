@@ -1,23 +1,34 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 
 import '../data/app_store.dart';
 import '../models/models.dart';
 import '../services/map_launcher.dart';
 import '../theme.dart';
+import '../utils/haversine.dart';
 import '../widgets/common.dart';
-import 'adoption_form_screen.dart';
-import 'adoption_requests_screen.dart';
 import 'add_lost_pet_screen.dart';
 import 'admin_portal_screen.dart';
+import 'adoption_form_screen.dart';
+import 'adoption_requests_screen.dart';
+import 'chat_screen.dart';
 import 'foundation_admin_screen.dart';
 import 'home_shell.dart';
-import 'map_screen.dart' show distanceText;
+import 'pet_id_card_screen.dart';
 
-/// หน้าโปรไฟล์ + เมนูตามบทบาท (สมาชิก / มูลนิธิ / ผู้ดูแลระบบ)
-class ProfileScreen extends StatelessWidget {
+/// หน้าโปรไฟล์ (สไลด์ Mockup หน้า 15):
+/// - ข้อมูลผู้ใช้ + Google Avatar + แก้ไขโปรไฟล์
+/// - สัตว์เลี้ยงของฉัน (Animal ID, ชนิด, สี, เลขไมโครชิป + ปุ่ม "ดูบัตรสัตว์เลี้ยง")
+/// - กล่องข้อความ / แชทประสานงานระหว่างผู้ใช้–มูลนิธิ
+/// - มูลนิธิช่วยเหลือสัตว์จรจัดใกล้คุณ (KNN: K=3 / 5 / ทั้งหมด + ความพร้อม + ปุ่ม "ดูข้อมูลมูลนิธิ")
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  int _knnK = 3; // ค่าเริ่มต้น K=3 ตามอัลกอริทึม KNN (บทที่ 2.2)
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +38,12 @@ class ProfileScreen extends StatelessWidget {
       child: ListenableBuilder(
         listenable: store,
         builder: (context, _) {
+          final knnFoundations = store.knnFoundationsNear(
+            store.userLocation,
+            k: _knnK == 0 ? 100 : _knnK,
+            prioritizeReady: false,
+          );
+
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, kNavBarSpace),
             children: [
@@ -35,7 +52,7 @@ class ProfileScreen extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Image.asset(
                     'assets/images/logo.png',
-                    height: 80,
+                    height: 74,
                     fit: BoxFit.contain,
                   ),
                 ),
@@ -94,7 +111,7 @@ class ProfileScreen extends StatelessWidget {
                                   const SizedBox(width: 6),
                                   Text(
                                     store.firebaseReady
-                                        ? 'เชื่อมต่อ Firebase แล้ว'
+                                        ? 'เชื่อมต่อ Firebase แล้ว (v2)'
                                         : 'โหมดออฟไลน์',
                                     style: const TextStyle(
                                       fontSize: 11,
@@ -118,71 +135,70 @@ class ProfileScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+
+              // กล่องข้อความ / แชทสื่อสารระหว่างผู้ใช้–มูลนิธิ (สไลด์บทที่ 1)
+              _MenuTile(
+                icon: Icons.chat_bubble_outline,
+                title: 'กล่องข้อความ / แชทประสานงาน',
+                subtitle: store.chatRooms.isEmpty
+                    ? 'สื่อสารกับมูลนิธิหรือเจ้าของประกาศสัตว์หายแบบเรียลไทม์'
+                    : 'มีห้องสนทนา ${store.chatRooms.length} ห้อง · ล่าสุด: ${store.chatRooms.first.title}',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ChatListScreen()),
+                ),
+              ),
+              const SizedBox(height: 12),
+
               ..._roleSection(context, store),
-              const FieldLabel('มูลนิธิใกล้คุณ (คำนวณด้วยสูตร Haversine)'),
+
+              // มูลนิธิช่วยเหลือสัตว์จรจัด (Mockup หน้า 15 + KNN หน้า 4 + ความพร้อม หน้า 5)
+              Row(
+                children: [
+                  const Expanded(
+                    child: FieldLabel('มูลนิธิช่วยเหลือสัตว์จรจัด (KNN)'),
+                  ),
+                  DropdownButton<int>(
+                    value: _knnK,
+                    underline: const SizedBox.shrink(),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.brown,
+                        fontWeight: FontWeight.w600),
+                    items: const [
+                      DropdownMenuItem(value: 1, child: Text('ใกล้สุด K=1')),
+                      DropdownMenuItem(value: 3, child: Text('ใกล้สุด K=3')),
+                      DropdownMenuItem(value: 5, child: Text('ใกล้สุด K=5')),
+                      DropdownMenuItem(value: 0, child: Text('ทั้งหมด')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _knnK = v);
+                    },
+                  ),
+                ],
+              ),
               if (!store.hasRealLocation)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 8),
                   child: Text(
-                      'พิกัดอ้างอิง: พื้นที่ ม.รามคำแหง หัวหมาก (ตามขอบเขตการศึกษา)',
+                      'พิกัดอ้างอิง: พื้นที่ ม.รามคำแหง หัวหมาก (จัดลำดับด้วย Haversine + KNN)',
                       style: TextStyle(fontSize: 12, color: AppColors.muted)),
                 ),
-              for (final f in store.nearestFoundations())
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: AppCard(
-                    onTap: () => MapLauncher.showNavigationSheet(
-                      context,
-                      title: f.name,
-                      location: f.location,
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.home_work_outlined,
-                            color: AppColors.berry),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(f.name,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w600)),
-                              Text(f.address,
-                                  style: const TextStyle(
-                                      fontSize: 12, color: AppColors.muted)),
-                            ],
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(distanceText(f.location),
-                                style: const TextStyle(
-                                    color: AppColors.berry,
-                                    fontWeight: FontWeight.w600)),
-                            const SizedBox(height: 2),
-                            const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.directions_outlined,
-                                    size: 14, color: AppColors.brown),
-                                SizedBox(width: 2),
-                                Text('นำทาง',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.brown)),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+              if (knnFoundations.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(
+                    child: Text('ยังไม่มีมูลนิธิที่ผ่านการตรวจสอบในระบบ',
+                        style: TextStyle(color: AppColors.muted)),
                   ),
                 ),
-              const SizedBox(height: 20),
+              for (final m in knnFoundations)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _FoundationProfileCard(match: m),
+                ),
+
+              const SizedBox(height: 18),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
@@ -222,56 +238,21 @@ class ProfileScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          const FieldLabel('สัตว์เลี้ยงของฉัน (ระบบลงทะเบียนสัตว์เลี้ยง)'),
+          const FieldLabel('สัตว์เลี้ยงของฉัน'),
           for (final p in store.userPets)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: AppCard(
-                child: Row(
-                  children: [
-                    PhotoBox(
-                        bytes: p.image,
-                        imageUrl: p.imageUrl,
-                        width: 48,
-                        height: 48),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(p.name,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700)),
-                              const SizedBox(width: 8),
-                              TagChip(p.petCode, color: AppColors.yellow),
-                            ],
-                          ),
-                          Text(
-                              'ไมโครชิป: ${p.microchipNo} · ${p.type.label} (${p.breed})',
-                              style: const TextStyle(
-                                  fontSize: 12, color: AppColors.muted)),
-                          if (p.physicalFeatures.isNotEmpty)
-                            Text('อัตลักษณ์: ${p.physicalFeatures}',
-                                style: const TextStyle(
-                                    fontSize: 11, color: AppColors.muted)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _UserPetMockupCard(pet: p),
             ),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(44),
+              minimumSize: const Size.fromHeight(46),
               foregroundColor: AppColors.brown,
               side: const BorderSide(color: AppColors.border),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(14)),
             ),
-            onPressed: () => _openRegisterPetDialog(context, store),
+            onPressed: () => openRegisterOrEditPetSheet(context, store: store),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('ลงทะเบียนสัตว์เลี้ยงใหม่'),
           ),
@@ -310,7 +291,7 @@ class ProfileScreen extends StatelessWidget {
             icon: Icons.admin_panel_settings_outlined,
             title: 'เปิดหน้า Admin Portal (ระบบจัดการข้อมูล)',
             subtitle:
-                'จัดการข้อมูลมูลนิธิ, เพิ่มมูลนิธิใหม่, ข้อมูลสัตว์ และผู้ใช้งาน',
+                'จัดการข้อมูลมูลนิธิ, ความพร้อม/ความจุ, ข้อมูลสัตว์ และผู้ใช้งาน',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const AdminPortalScreen())),
           ),
@@ -343,20 +324,343 @@ class ProfileScreen extends StatelessWidget {
       ),
     );
   }
+}
 
-  void _openRegisterPetDialog(BuildContext context, AppStore store) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.cream,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => _RegisterPetSheet(
-        store: store,
-        parentContext: context,
+/// การ์ด "สัตว์เลี้ยงของฉัน" ตรงตาม Mockup สไลด์หน้า 15 พร้อมปุ่ม "ดูบัตรสัตว์เลี้ยง"
+class _UserPetMockupCard extends StatelessWidget {
+  const _UserPetMockupCard({required this.pet});
+  final UserPet pet;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              PhotoBox(
+                bytes: pet.image,
+                imageUrl: pet.imageUrl,
+                width: 56,
+                height: 56,
+                radius: 12,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Animal ID: ${pet.petCode}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    Text(
+                      pet.name,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.brown,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'แก้ไขคุณลักษณะ (คงรหัสเดิม)',
+                icon: const Icon(Icons.edit_outlined,
+                    size: 19, color: AppColors.muted),
+                onPressed: () => openRegisterOrEditPetSheet(
+                  context,
+                  store: AppStore.instance,
+                  existing: pet,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _kv('ชนิด', '${pet.type.label} (${pet.breed})'),
+          _kv('สี', pet.coatColor.isEmpty ? 'ไม่ระบุ' : pet.coatColor),
+          _kv('เลขไมโครชิป', pet.microchipNo),
+          const SizedBox(height: 12),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(42),
+              backgroundColor: const Color(0xFF7EC8D9),
+              foregroundColor: AppColors.brown,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => PetIdCardScreen(petId: pet.id)),
+            ),
+            child: const Text('ดูบัตรสัตว์เลี้ยง',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          ),
+        ],
       ),
     );
   }
+
+  Widget _kv(String k, String v) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Row(
+          children: [
+            Text(k,
+                style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
+            const Spacer(),
+            Text(v,
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.brown)),
+          ],
+        ),
+      );
+}
+
+/// การ์ด "มูลนิธิช่วยเหลือสัตว์จรจัด" ตรงตาม Mockup สไลด์หน้า 15 + ความพร้อม + แชท
+class _FoundationProfileCard extends StatelessWidget {
+  const _FoundationProfileCard({required this.match});
+  final KnnFoundationMatch match;
+
+  void _showFoundationDetail(BuildContext context) {
+    final f = match.foundation;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(
+                    radius: 22,
+                    backgroundColor: Color(0xFFE2EAC7),
+                    child: Icon(Icons.home_work_outlined,
+                        color: AppColors.brown),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(f.name,
+                            style: const TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.w700)),
+                        const Row(
+                          children: [
+                            Icon(Icons.verified,
+                                size: 14, color: Color(0xFF34A853)),
+                            SizedBox(width: 4),
+                            Text('ผ่านการตรวจสอบแล้ว',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF34A853),
+                                    fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  TagChip('อันดับ #${match.rank} (KNN)',
+                      color: const Color(0xFFE8F0FE)),
+                  TagChip('ห่าง ${formatDistance(match.distanceMeters)}',
+                      color: AppColors.yellow),
+                  TagChip(
+                    f.readinessLabel,
+                    color: f.isReady
+                        ? const Color(0xFFDCF5E3)
+                        : const Color(0xFFFFE4C4),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text('ที่อยู่: ${f.address}'),
+              Text('เลขที่ใบอนุญาต: ${f.licenseNo}'),
+              Text('อีเมล: ${f.email}'),
+              if (f.phone.isNotEmpty) Text('เบอร์ติดต่อ: ${f.phone}'),
+              Text(
+                  'ความจุพื้นที่พักพิง: ดูแลอยู่ ${f.currentAnimals} / ${f.maxCapacity} ตัว'),
+              if (f.resourceNote.isNotEmpty)
+                Text('ความพร้อม/ทรัพยากร: ${f.resourceNote}'),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(46),
+                        foregroundColor: AppColors.brown,
+                        side: const BorderSide(color: AppColors.border),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        openChatWithFoundation(context, f);
+                      },
+                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                      label: const Text('แชทประสานงาน'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(46),
+                        backgroundColor: const Color(0xFFBED37F),
+                        foregroundColor: AppColors.brown,
+                      ),
+                      onPressed: () => MapLauncher.showNavigationSheet(
+                        ctx,
+                        title: f.name,
+                        location: f.location,
+                      ),
+                      icon: const Icon(Icons.directions_outlined, size: 18),
+                      label: const Text('นำทาง'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final f = match.foundation;
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: AppColors.beige,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child:
+                    const Icon(Icons.home_work_outlined, color: AppColors.brown),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(f.name,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 15)),
+                    const Row(
+                      children: [
+                        Icon(Icons.check_circle_outline,
+                            size: 13, color: Color(0xFF34A853)),
+                        SizedBox(width: 4),
+                        Text('ผ่านการตรวจสอบแล้ว',
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                color: Color(0xFF34A853),
+                                fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    formatDistance(match.distanceMeters),
+                    style: const TextStyle(
+                        color: AppColors.berry,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13),
+                  ),
+                  Text('#${match.rank} KNN',
+                      style: const TextStyle(
+                          fontSize: 10.5, color: AppColors.muted)),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _infoLine(Icons.location_on_outlined, f.address),
+          _infoLine(Icons.description_outlined, 'เลขที่ใบอนุญาต: ${f.licenseNo}'),
+          _infoLine(Icons.email_outlined, f.email),
+          _infoLine(Icons.health_and_safety_outlined, f.readinessLabel),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(40),
+                    backgroundColor: const Color(0xFFBED37F),
+                    foregroundColor: AppColors.brown,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: () => _showFoundationDetail(context),
+                  child: const Text('ดูข้อมูลมูลนิธิ',
+                      style:
+                          TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                tooltip: 'แชทกับมูลนิธิ',
+                onPressed: () => openChatWithFoundation(context, f),
+                icon: const Icon(Icons.chat_bubble_outline, size: 19),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoLine(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 3),
+        child: Row(
+          children: [
+            Icon(icon, size: 14, color: AppColors.muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _ProfileAvatar extends StatelessWidget {
@@ -486,148 +790,6 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2.4),
                       )
                     : const Text('บันทึกการเปลี่ยนแปลง'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RegisterPetSheet extends StatefulWidget {
-  const _RegisterPetSheet({
-    required this.store,
-    required this.parentContext,
-  });
-
-  final AppStore store;
-  final BuildContext parentContext;
-
-  @override
-  State<_RegisterPetSheet> createState() => _RegisterPetSheetState();
-}
-
-class _RegisterPetSheetState extends State<_RegisterPetSheet> {
-  final _nameCtrl = TextEditingController();
-  final _breedCtrl = TextEditingController();
-  final _chipCtrl = TextEditingController();
-  final _featureCtrl = TextEditingController();
-  AnimalType _selectedType = AnimalType.dog;
-  Uint8List? _imageBytes;
-  bool _saving = false;
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _breedCtrl.dispose();
-    _chipCtrl.dispose();
-    _featureCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (_nameCtrl.text.trim().isEmpty || _breedCtrl.text.trim().isEmpty) {
-      showSnack(widget.parentContext, 'กรุณากรอกชื่อและสายพันธุ์');
-      return;
-    }
-    setState(() => _saving = true);
-    final count = widget.store.userPets.length + 1;
-    final code =
-        'HJ-${DateTime.now().year + 543}-${count.toString().padLeft(3, '0')}';
-    final err = await widget.store.addUserPet(UserPet(
-      id: widget.store.newId('up'),
-      petCode: code,
-      name: _nameCtrl.text.trim(),
-      type: _selectedType,
-      breed: _breedCtrl.text.trim(),
-      microchipNo:
-          _chipCtrl.text.trim().isEmpty ? 'ไม่มี' : _chipCtrl.text.trim(),
-      physicalFeatures: _featureCtrl.text.trim(),
-      image: _imageBytes,
-    ));
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (err != null) {
-      if (widget.parentContext.mounted) {
-        showSnack(widget.parentContext, err);
-      }
-      return;
-    }
-    Navigator.pop(context);
-    if (widget.parentContext.mounted) {
-      showSnack(widget.parentContext, 'ลงทะเบียนสัตว์เลี้ยงสำเร็จ (รหัส: $code)');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-            20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('ลงทะเบียนสัตว์เลี้ยง (ระบุอัตลักษณ์)',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 12),
-              const FieldLabel('รูปภาพสัตว์เลี้ยง'),
-              ImagePickBox(
-                bytes: _imageBytes,
-                height: 120,
-                label: 'ถ่ายรูป / อัปโหลดรูปสัตว์เลี้ยง',
-                onPicked: (b) => setState(() => _imageBytes = b),
-              ),
-              const FieldLabel('ประเภท'),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final t in AnimalType.values)
-                    ChoiceChip(
-                      label: Text(t.label),
-                      selected: _selectedType == t,
-                      onSelected: (_) => setState(() => _selectedType = t),
-                    ),
-                ],
-              ),
-              const FieldLabel('ชื่อสัตว์เลี้ยง *'),
-              TextField(
-                controller: _nameCtrl,
-                decoration:
-                    const InputDecoration(hintText: 'เช่น มอมแมม, ลัคกี้'),
-              ),
-              const FieldLabel('สายพันธุ์ *'),
-              TextField(
-                controller: _breedCtrl,
-                decoration:
-                    const InputDecoration(hintText: 'เช่น โกลเด้น, ไทย'),
-              ),
-              const FieldLabel('เลขไมโครชิป (ถ้ามี)'),
-              TextField(
-                controller: _chipCtrl,
-                decoration:
-                    const InputDecoration(hintText: 'เช่น 900115xxxxxxxxx'),
-              ),
-              const FieldLabel('คุณลักษณะทางกายภาพ / อัตลักษณ์เด่น'),
-              TextField(
-                controller: _featureCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                    hintText: 'เช่น สีขน ปาน แผลเป็น หางม้วน'),
-              ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.4),
-                      )
-                    : const Text('บันทึกการลงทะเบียน'),
               ),
             ],
           ),

@@ -37,7 +37,8 @@ service firebase.storage {
 
     // รูปสัตว์เลี้ยงที่ผู้ใช้ลงทะเบียน (เข้าถึงได้เฉพาะเจ้าของ)
     match /user_pets/{uid}/{allPaths=**} {
-      allow read, write: if isSignedIn() && request.auth.uid == uid && isValidImage();
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if isSignedIn() && request.auth.uid == uid && isValidImage();
     }
   }
 }

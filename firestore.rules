@@ -1,63 +1,721 @@
 rules_version = '2';
 
-// Firebase Security Rules สำหรับ HUG JORN (บทที่ 2.7.4.4)
-// คัดลอกไฟล์นี้ไปวางที่ Firebase Console > Cloud Firestore > Rules แล้วกด Publish
+// ===============================================================
+// Assumed Data Model — HUG JORN Version 2
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - name: string (required, 1..100 chars) - display name
+//   - email: string (optional, 0..254 chars, empty or valid email) - PII
+//   - role: string (required, 'member' | 'foundation' | 'admin') - immutable for non-admin; self-create restricted to 'member' | 'foundation'
+//   - phone: string (optional, 0..30 chars) - PII
+//   - foundationName: string (optional, 0..150 chars)
+//   - foundationId: string (optional, 0..100 chars)
+//   - photoUrl: string (optional, empty or http/https URL <= 2048 chars)
+//   - authProvider: string (optional, 'password' | 'google' | 'phone' | 'apple' | 'anonymous')
+//   - createdAt: timestamp (optional, immutable on update)
+//   - updatedAt: timestamp (optional)
+//   - lastLoginAt: timestamp (optional)
+//
+// Collection: stray_reports (UC1)
+// Document ID: {reportId}
+// Fields:
+//   - type: string (required, 'dog' | 'cat' | 'other')
+//   - description: string (required, 1..500 chars)
+//   - symptoms: string (optional, 0..500 chars)
+//   - status: string (required, 'normal' | 'malnourished' | 'injured' | 'sick' | 'urgent')
+//   - location: latlng (required, GeoPoint)
+//   - reportedAt: timestamp (required, immutable for non-admin)
+//   - imageUrl: string | null (optional, empty, http/https URL <= 2048, or compressed data:image/* base64 <= 350000)
+//   - reportedByUid: string (required, must match auth.uid on create, immutable)
+//   - reportedByName: string (optional, 0..100 chars)
+//   - isSample: bool (optional, only admin may set true)
+//   - animalId: string (optional, 0..100 chars)
+//   - sex: string (optional, 0..100 chars)
+//   - bodySize: string (optional, 0..100 chars)
+//   - coatColor: string (optional, 0..100 chars)
+//   - pattern: string (optional, 0..100 chars)
+//   - caseStatus: string (optional, 'open' | 'pending' | 'in_progress' | 'helped' | 'resolved' | 'closed')
+//   - confirmCount: int (optional, 0..100000; crowdsourcing update increments by +1)
+//   - lastVerifiedAt: timestamp | null (optional)
+//   - lastUpdatedByName: string (optional, 0..100 chars)
+//   - updatedAt: timestamp (optional)
+//   - handledByUid: string (optional, 0..128 chars)
+//   - handledByName: string (optional, 0..100 chars)
+//   - caseNote: string (optional, 0..500 chars)
+//
+// Collection: lost_pets (UC2)
+// Document ID: {petId}
+// Fields:
+//   - name: string (required, 1..100 chars)
+//   - type: string (required, 'dog' | 'cat' | 'other')
+//   - breed: string (optional, 0..100 chars)
+//   - age: string (optional, 0..50 chars)
+//   - disease: string (optional, 0..300 chars)
+//   - animalId: string (optional, 0..300 chars)
+//   - sex: string (optional, 0..300 chars)
+//   - bodySize: string (optional, 0..300 chars)
+//   - coatColor: string (optional, 0..300 chars)
+//   - pattern: string (optional, 0..300 chars)
+//   - furLength: string (optional, 0..300 chars)
+//   - earType: string (optional, 0..300 chars)
+//   - tailType: string (optional, 0..300 chars)
+//   - distinctiveMark: string (optional, 0..300 chars)
+//   - lostAt: timestamp (required)
+//   - lastSeenPlace: string (required, 0..300 chars)
+//   - contact: string (required, 0..150 chars)
+//   - imageUrl: string | null (optional, empty, http/https URL <= 2048, or compressed data:image/* base64 <= 350000)
+//   - imageUrls: list<string> (optional, max 5 valid media URLs or data URIs)
+//   - ownerUid: string (required, must match auth.uid on create, immutable)
+//   - ownerName: string (optional, 0..100 chars)
+//   - status: string (required, 'searching' | 'found')
+//   - seedColor: int (optional)
+//   - signatureData: map | null (optional, keys: histogram (list <= 128), hashBits (list <= 128))
+//   - createdAt: timestamp (optional, immutable on update)
+//   - updatedAt: timestamp (optional)
+//   - foundAt: timestamp | null (optional)
+//
+// Collection: adoptions (UC3)
+// Document ID: {adoptionId}
+// Fields:
+//   - name: string (required, 1..100 chars)
+//   - type: string (required, 'dog' | 'cat' | 'other')
+//   - breed: string (optional, 0..100 chars)
+//   - age: string (optional, 0..50 chars)
+//   - sex: string (optional, 0..30 chars)
+//   - animalId: string (optional, 0..300 chars)
+//   - bodySize: string (optional, 0..300 chars)
+//   - coatColor: string (optional, 0..300 chars)
+//   - pattern: string (optional, 0..300 chars)
+//   - furLength: string (optional, 0..300 chars)
+//   - earType: string (optional, 0..300 chars)
+//   - tailType: string (optional, 0..300 chars)
+//   - distinctiveMark: string (optional, 0..300 chars)
+//   - vaccinated: bool (required)
+//   - sterilized: bool (required)
+//   - health: string (optional, 0..500 chars)
+//   - foundationId: string (required, 0..128 chars)
+//   - location: latlng (required, GeoPoint)
+//   - imageUrl: string | null (optional, empty, http/https URL <= 2048, or compressed data:image/* base64 <= 350000)
+//   - createdByUid: string (required, must match auth.uid on create, immutable for non-admin)
+//   - status: string (required, 'available' | 'reserved' | 'adopted')
+//   - createdAt: timestamp (required, immutable for non-admin)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: adoption_requests
+// Document ID: {requestId}
+// Fields:
+//   - adoptionId: string (required, 1..128 chars, immutable)
+//   - petName: string (optional, 0..100 chars, immutable)
+//   - foundationId: string (required, 0..128 chars, immutable)
+//   - requesterUid: string (required, must match auth.uid on create, immutable)
+//   - requesterName: string (required, 1..100 chars, immutable)
+//   - phone: string (required, 1..30 chars, immutable)
+//   - note: string (optional, 0..1000 chars, immutable)
+//   - status: string (required, 'pending' on create; 'pending' | 'approved' | 'rejected')
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: foundations (UC4)
+// Document ID: {foundationId}
+// Fields:
+//   - name: string (required, 1..150 chars)
+//   - address: string (optional, 0..500 chars)
+//   - licenseNo: string (optional, 0..100 chars)
+//   - email: string (optional, 0..254 chars, empty or valid email)
+//   - phone: string (optional, 0..30 chars)
+//   - location: latlng (required, GeoPoint)
+//   - approved: bool (required)
+//   - maxCapacity: int (optional, 0..10000)
+//   - currentAnimals: int (optional, 0..10000)
+//   - acceptingCases: bool (optional)
+//   - resourceNote: string (optional, 0..500 chars)
+//   - documentUrl: string | null (optional, empty, http/https URL <= 2048, or compressed data:image/* base64 <= 350000)
+//   - createdByUid: string (optional, 0..128 chars)
+//   - createdAt: timestamp (optional)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: user_pets
+// Document ID: {petId}
+// Fields:
+//   - petCode: string (required, 1..60 chars, immutable for owner)
+//   - name: string (required, 1..100 chars)
+//   - type: string (required, 'dog' | 'cat' | 'other')
+//   - breed: string (optional, 0..100 chars)
+//   - microchipNo: string (optional, 0..100 chars)
+//   - physicalFeatures: string (optional, 0..1000 chars)
+//   - color: string (optional, 0..100 chars)
+//   - age: string (optional, 0..50 chars)
+//   - sex: string (optional, 0..30 chars)
+//   - bodySize: string (optional, 0..300 chars)
+//   - coatColor: string (optional, 0..300 chars)
+//   - pattern: string (optional, 0..300 chars)
+//   - furLength: string (optional, 0..300 chars)
+//   - earType: string (optional, 0..300 chars)
+//   - tailType: string (optional, 0..300 chars)
+//   - distinctiveMark: string (optional, 0..300 chars)
+//   - ownerName: string (optional, 0..300 chars)
+//   - ownerUid: string (required, must match auth.uid on create, immutable for owner)
+//   - imageUrl: string | null (optional, empty, http/https URL <= 2048, or compressed data:image/* base64 <= 350000)
+//   - createdAt: timestamp (required, immutable for owner)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: chat_rooms (Version 2)
+// Document ID: {roomId}
+// Fields:
+//   - participantUids: list<string> (required, 1..5 non-empty IDs <= 128 chars, immutable)
+//   - participantNames: map | list (optional, <= 10 entries; denormalized to avoid reading /users/{uid})
+//   - roomType: string (required, 'direct' | 'foundation', immutable)
+//   - foundationId: string (optional, 0..128 chars, immutable)
+//   - foundationName: string (optional, 0..150 chars)
+//   - title: string (required, 0..150 chars)
+//   - subtitle: string (optional, 0..200 chars)
+//   - lastMessage: string | null (optional, 0..1000 chars)
+//   - lastMessageAt: timestamp | null (optional)
+//   - lastSenderUid: string (optional, 0..128 chars)
+//   - lastSenderName: string (optional, 0..100 chars)
+//   - relatedType: string (optional, 0..50 chars)
+//   - relatedId: string (optional, 0..128 chars)
+//   - createdAt: timestamp (required, immutable)
+//   - createdByUid: string (required, must match auth.uid on create, immutable)
+//   - updatedAt: timestamp (optional)
+//
+// Subcollection: chat_rooms/{roomId}/messages (Version 2)
+// Document ID: {messageId}
+// Fields:
+//   - senderUid: string (required, must match auth.uid on create, 1..128 chars)
+//   - senderName: string (optional, 0..100 chars)
+//   - senderRole: string (optional, 'member' | 'foundation' | 'admin')
+//   - text: string (required, 1..1000 chars)
+//   - imageUrl: string | null (optional, empty or http/https URL <= 2048 chars)
+//   - type: string (optional, 'text' | 'image' | 'system')
+//   - createdAt: timestamp (required)
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isSignedIn() {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
       return request.auth != null;
     }
 
+    function isSignedIn() {
+      return isAuthenticated();
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasUserDoc() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
     function userRole() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      return hasUserDoc()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : 'member';
     }
 
     function isAdmin() {
-      return isSignedIn() && userRole() == 'admin';
+      return isAuthenticated() && (
+        request.auth.token.admin == true
+        || request.auth.token.role == 'admin'
+        || userRole() == 'admin'
+      );
     }
 
     function isFoundation() {
-      return isSignedIn() && (userRole() == 'foundation' || userRole() == 'admin');
+      return isAuthenticated() && (
+        isAdmin()
+        || request.auth.token.role == 'foundation'
+        || userRole() == 'foundation'
+      );
     }
 
-    // 1. บัญชีผู้ใช้งาน (users/{uid})
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function uidUnchanged(field) {
+      return request.resource.data[field] is string
+        && request.resource.data[field] == request.auth.uid;
+    }
+
+    function uidNotModified(field) {
+      return request.resource.data[field] == resource.data[field];
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidOptionalEmail(data, field) {
+      return !(field in data)
+        || data[field] == ''
+        || isValidEmail(data[field]);
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() <= 2048
+        && (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidOptionalUrl(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || data[field] == ''
+        || isValidUrl(data[field]);
+    }
+
+    // Allows http/https URLs (<= 2048) OR Spark-plan compressed image base64 data URIs (<= 350000)
+    // Restricts MIME type to raster image formats to block SVG XSS payloads.
+    function isValidMediaUrl(url) {
+      return isValidUrl(url)
+        || (url is string
+            && url.size() <= 350000
+            && url.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,.*'));
+    }
+
+    function isValidOptionalMediaUrl(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || data[field] == ''
+        || isValidMediaUrl(data[field]);
+    }
+
+    function isValidMediaUrlList(urls) {
+      return urls is list
+        && urls.size() <= 5
+        && (urls.size() < 1 || isValidMediaUrl(urls[0]))
+        && (urls.size() < 2 || isValidMediaUrl(urls[1]))
+        && (urls.size() < 3 || isValidMediaUrl(urls[2]))
+        && (urls.size() < 4 || isValidMediaUrl(urls[3]))
+        && (urls.size() < 5 || isValidMediaUrl(urls[4]));
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidNullableString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    function isValidNullableTimestamp(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    function isValidAnimalType(t) {
+      return t in ['dog', 'cat', 'other'];
+    }
+
+    function isValidSignatureData(sig) {
+      return sig is map
+        && sig.keys().hasOnly(['histogram', 'hashBits'])
+        && ('histogram' in sig && sig.histogram is list && sig.histogram.size() <= 128)
+        && (!('hashBits' in sig) || (sig.hashBits is list && sig.hashBits.size() <= 128));
+    }
+
+    function isValidParticipantId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128;
+    }
+
+    function isValidParticipantUids(uids) {
+      return uids is list
+        && uids.size() >= 1
+        && uids.size() <= 5
+        && isValidParticipantId(uids[0])
+        && (uids.size() < 2 || isValidParticipantId(uids[1]))
+        && (uids.size() < 3 || isValidParticipantId(uids[2]))
+        && (uids.size() < 4 || isValidParticipantId(uids[3]))
+        && (uids.size() < 5 || isValidParticipantId(uids[4]));
+    }
+
+    function chatRoomExists(roomId) {
+      return exists(/databases/$(database)/documents/chat_rooms/$(roomId));
+    }
+
+    function canAccessChatRoomData(roomData) {
+      return isAdmin()
+        || request.auth.uid in roomData.participantUids
+        || (roomData.roomType == 'foundation' && isFoundation());
+    }
+
+    function canAccessParentChatRoom(roomId) {
+      return isSignedIn()
+        && chatRoomExists(roomId)
+        && canAccessChatRoomData(
+          get(/databases/$(database)/documents/chat_rooms/$(roomId)).data
+        );
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+          'name', 'email', 'role', 'phone', 'foundationName',
+          'foundationId', 'photoUrl', 'authProvider',
+          'createdAt', 'updatedAt', 'lastLoginAt'
+        ])
+        && hasRequiredFields(['name', 'role'])
+        && isValidString(data.name, 1, 100)
+        && data.role in ['member', 'foundation', 'admin']
+        && isValidOptionalEmail(data, 'email')
+        && isValidOptionalString(data, 'phone', 30)
+        && isValidOptionalString(data, 'foundationName', 150)
+        && isValidOptionalString(data, 'foundationId', 100)
+        && isValidOptionalUrl(data, 'photoUrl')
+        && (!('authProvider' in data) || data.authProvider in ['password', 'google', 'phone', 'apple', 'anonymous'])
+        && isValidOptionalTimestamp(data, 'createdAt')
+        && isValidOptionalTimestamp(data, 'updatedAt')
+        && isValidOptionalTimestamp(data, 'lastLoginAt');
+    }
+
+    function isValidStrayReport(data) {
+      return hasOnlyAllowedFields([
+          'type', 'description', 'symptoms', 'status', 'location',
+          'reportedAt', 'imageUrl', 'reportedByUid', 'reportedByName',
+          'isSample', 'animalId', 'sex', 'bodySize', 'coatColor', 'pattern',
+          'caseStatus', 'confirmCount', 'lastVerifiedAt',
+          'lastUpdatedByName', 'updatedAt', 'handledByUid',
+          'handledByName', 'caseNote'
+        ])
+        && hasRequiredFields(['type', 'description', 'status', 'location', 'reportedAt', 'reportedByUid'])
+        && isValidAnimalType(data.type)
+        && isValidString(data.description, 1, 500)
+        && isValidOptionalString(data, 'symptoms', 500)
+        && data.status in ['normal', 'malnourished', 'injured', 'sick', 'urgent']
+        && data.location is latlng
+        && data.reportedAt is timestamp
+        && isValidOptionalMediaUrl(data, 'imageUrl')
+        && isValidString(data.reportedByUid, 0, 128)
+        && isValidOptionalString(data, 'reportedByName', 100)
+        && (!('isSample' in data) || data.isSample is bool)
+        && isValidOptionalString(data, 'animalId', 100)
+        && isValidOptionalString(data, 'sex', 100)
+        && isValidOptionalString(data, 'bodySize', 100)
+        && isValidOptionalString(data, 'coatColor', 100)
+        && isValidOptionalString(data, 'pattern', 100)
+        && (!('caseStatus' in data) || data.caseStatus in ['open', 'pending', 'in_progress', 'helped', 'resolved', 'closed'])
+        && (!('confirmCount' in data) || (data.confirmCount is int && data.confirmCount >= 0 && data.confirmCount <= 100000))
+        && isValidNullableTimestamp(data, 'lastVerifiedAt')
+        && isValidOptionalString(data, 'lastUpdatedByName', 100)
+        && isValidOptionalTimestamp(data, 'updatedAt')
+        && isValidOptionalString(data, 'handledByUid', 128)
+        && isValidOptionalString(data, 'handledByName', 100)
+        && isValidOptionalString(data, 'caseNote', 500);
+    }
+
+    function isValidStrayVerificationUpdate() {
+      let changedKeys = request.resource.data.diff(resource.data).affectedKeys();
+      let countValid = !('confirmCount' in changedKeys)
+        || (!('confirmCount' in resource.data) && request.resource.data.confirmCount == 1)
+        || ('confirmCount' in resource.data
+            && resource.data.confirmCount is int
+            && request.resource.data.confirmCount == resource.data.confirmCount + 1);
+      return changedKeys.hasOnly(['confirmCount', 'lastVerifiedAt', 'lastUpdatedByName', 'updatedAt'])
+        && countValid;
+    }
+
+    function isValidLostPet(data) {
+      return hasOnlyAllowedFields([
+          'name', 'type', 'breed', 'age', 'disease',
+          'animalId', 'sex', 'bodySize', 'coatColor', 'pattern',
+          'furLength', 'earType', 'tailType', 'distinctiveMark',
+          'lostAt', 'lastSeenPlace', 'contact', 'imageUrl', 'imageUrls',
+          'ownerUid', 'ownerName', 'status', 'seedColor',
+          'signatureData', 'createdAt', 'updatedAt', 'foundAt'
+        ])
+        && hasRequiredFields(['name', 'type', 'lostAt', 'lastSeenPlace', 'contact', 'ownerUid', 'status'])
+        && isValidString(data.name, 1, 100)
+        && isValidAnimalType(data.type)
+        && isValidOptionalString(data, 'breed', 100)
+        && isValidOptionalString(data, 'age', 50)
+        && isValidOptionalString(data, 'disease', 300)
+        && isValidOptionalString(data, 'animalId', 300)
+        && isValidOptionalString(data, 'sex', 300)
+        && isValidOptionalString(data, 'bodySize', 300)
+        && isValidOptionalString(data, 'coatColor', 300)
+        && isValidOptionalString(data, 'pattern', 300)
+        && isValidOptionalString(data, 'furLength', 300)
+        && isValidOptionalString(data, 'earType', 300)
+        && isValidOptionalString(data, 'tailType', 300)
+        && isValidOptionalString(data, 'distinctiveMark', 300)
+        && data.lostAt is timestamp
+        && isValidString(data.lastSeenPlace, 0, 300)
+        && isValidString(data.contact, 0, 150)
+        && isValidOptionalMediaUrl(data, 'imageUrl')
+        && (!('imageUrls' in data) || isValidMediaUrlList(data.imageUrls))
+        && isValidString(data.ownerUid, 0, 128)
+        && isValidOptionalString(data, 'ownerName', 100)
+        && data.status in ['searching', 'found']
+        && (!('seedColor' in data) || data.seedColor is int)
+        && (!('signatureData' in data) || data.signatureData == null || isValidSignatureData(data.signatureData))
+        && isValidOptionalTimestamp(data, 'createdAt')
+        && isValidOptionalTimestamp(data, 'updatedAt')
+        && isValidNullableTimestamp(data, 'foundAt');
+    }
+
+    function isValidAdoption(data) {
+      return hasOnlyAllowedFields([
+          'name', 'type', 'breed', 'age', 'sex',
+          'animalId', 'bodySize', 'coatColor', 'pattern',
+          'furLength', 'earType', 'tailType', 'distinctiveMark',
+          'vaccinated', 'sterilized', 'health', 'foundationId', 'location',
+          'imageUrl', 'createdByUid', 'status', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(['name', 'type', 'vaccinated', 'sterilized', 'foundationId', 'location', 'createdByUid', 'status', 'createdAt'])
+        && isValidString(data.name, 1, 100)
+        && isValidAnimalType(data.type)
+        && isValidOptionalString(data, 'breed', 100)
+        && isValidOptionalString(data, 'age', 50)
+        && isValidOptionalString(data, 'sex', 30)
+        && isValidOptionalString(data, 'animalId', 300)
+        && isValidOptionalString(data, 'bodySize', 300)
+        && isValidOptionalString(data, 'coatColor', 300)
+        && isValidOptionalString(data, 'pattern', 300)
+        && isValidOptionalString(data, 'furLength', 300)
+        && isValidOptionalString(data, 'earType', 300)
+        && isValidOptionalString(data, 'tailType', 300)
+        && isValidOptionalString(data, 'distinctiveMark', 300)
+        && data.vaccinated is bool
+        && data.sterilized is bool
+        && isValidOptionalString(data, 'health', 500)
+        && isValidString(data.foundationId, 0, 128)
+        && data.location is latlng
+        && isValidOptionalMediaUrl(data, 'imageUrl')
+        && isValidString(data.createdByUid, 0, 128)
+        && data.status in ['available', 'reserved', 'adopted']
+        && data.createdAt is timestamp
+        && isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidAdoptionRequest(data) {
+      return hasOnlyAllowedFields([
+          'adoptionId', 'petName', 'foundationId', 'requesterUid',
+          'requesterName', 'phone', 'note', 'status', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(['adoptionId', 'foundationId', 'requesterUid', 'requesterName', 'phone', 'status', 'createdAt'])
+        && isValidString(data.adoptionId, 1, 128)
+        && isValidOptionalString(data, 'petName', 100)
+        && isValidString(data.foundationId, 0, 128)
+        && isValidString(data.requesterUid, 1, 128)
+        && isValidString(data.requesterName, 1, 100)
+        && isValidString(data.phone, 1, 30)
+        && isValidOptionalString(data, 'note', 1000)
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidFoundation(data) {
+      return hasOnlyAllowedFields([
+          'name', 'address', 'licenseNo', 'email', 'phone',
+          'location', 'approved', 'maxCapacity', 'currentAnimals',
+          'acceptingCases', 'resourceNote', 'documentUrl', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(['name', 'location', 'approved'])
+        && isValidString(data.name, 1, 150)
+        && isValidOptionalString(data, 'address', 500)
+        && isValidOptionalString(data, 'licenseNo', 100)
+        && isValidOptionalEmail(data, 'email')
+        && isValidOptionalString(data, 'phone', 30)
+        && data.location is latlng
+        && data.approved is bool
+        && (!('maxCapacity' in data) || (data.maxCapacity is int && data.maxCapacity >= 0 && data.maxCapacity <= 10000))
+        && (!('currentAnimals' in data) || (data.currentAnimals is int && data.currentAnimals >= 0 && data.currentAnimals <= 10000))
+        && (!('acceptingCases' in data) || data.acceptingCases is bool)
+        && isValidOptionalString(data, 'resourceNote', 500)
+        && isValidOptionalMediaUrl(data, 'documentUrl')
+        && isValidOptionalString(data, 'createdByUid', 128)
+        && isValidOptionalTimestamp(data, 'createdAt')
+        && isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidUserPet(data) {
+      return hasOnlyAllowedFields([
+          'petCode', 'name', 'type', 'breed', 'microchipNo',
+          'physicalFeatures', 'color', 'age', 'sex',
+          'bodySize', 'coatColor', 'pattern', 'furLength',
+          'earType', 'tailType', 'distinctiveMark', 'ownerName',
+          'ownerUid', 'imageUrl', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(['petCode', 'name', 'type', 'ownerUid', 'createdAt'])
+        && isValidString(data.petCode, 1, 60)
+        && isValidString(data.name, 1, 100)
+        && isValidAnimalType(data.type)
+        && isValidOptionalString(data, 'breed', 100)
+        && isValidOptionalString(data, 'microchipNo', 100)
+        && isValidOptionalString(data, 'physicalFeatures', 1000)
+        && isValidOptionalString(data, 'color', 100)
+        && isValidOptionalString(data, 'age', 50)
+        && isValidOptionalString(data, 'sex', 30)
+        && isValidOptionalString(data, 'bodySize', 300)
+        && isValidOptionalString(data, 'coatColor', 300)
+        && isValidOptionalString(data, 'pattern', 300)
+        && isValidOptionalString(data, 'furLength', 300)
+        && isValidOptionalString(data, 'earType', 300)
+        && isValidOptionalString(data, 'tailType', 300)
+        && isValidOptionalString(data, 'distinctiveMark', 300)
+        && isValidOptionalString(data, 'ownerName', 300)
+        && isValidString(data.ownerUid, 1, 128)
+        && isValidOptionalMediaUrl(data, 'imageUrl')
+        && data.createdAt is timestamp
+        && isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidChatRoom(data) {
+      return hasOnlyAllowedFields([
+          'participantUids', 'participantNames', 'roomType',
+          'foundationId', 'foundationName', 'title', 'subtitle',
+          'lastMessage', 'lastMessageAt', 'lastSenderUid',
+          'lastSenderName', 'relatedType', 'relatedId',
+          'createdAt', 'createdByUid', 'updatedAt'
+        ])
+        && hasRequiredFields(['participantUids', 'roomType', 'title', 'createdAt', 'createdByUid'])
+        && isValidParticipantUids(data.participantUids)
+        && (!('participantNames' in data)
+            || (data.participantNames is map && data.participantNames.size() <= 10)
+            || (data.participantNames is list && data.participantNames.size() <= 10))
+        && data.roomType in ['direct', 'foundation']
+        && isValidOptionalString(data, 'foundationId', 128)
+        && isValidOptionalString(data, 'foundationName', 150)
+        && isValidString(data.title, 0, 150)
+        && isValidOptionalString(data, 'subtitle', 200)
+        && isValidNullableString(data, 'lastMessage', 1000)
+        && isValidNullableTimestamp(data, 'lastMessageAt')
+        && isValidOptionalString(data, 'lastSenderUid', 128)
+        && isValidOptionalString(data, 'lastSenderName', 100)
+        && isValidOptionalString(data, 'relatedType', 50)
+        && isValidOptionalString(data, 'relatedId', 128)
+        && data.createdAt is timestamp
+        && isValidString(data.createdByUid, 1, 128)
+        && isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidChatMessage(data) {
+      return hasOnlyAllowedFields([
+          'senderUid', 'senderName', 'senderRole',
+          'text', 'imageUrl', 'type', 'createdAt'
+        ])
+        && hasRequiredFields(['senderUid', 'text', 'createdAt'])
+        && isValidString(data.senderUid, 1, 128)
+        && isValidOptionalString(data, 'senderName', 100)
+        && (!('senderRole' in data) || data.senderRole in ['member', 'foundation', 'admin'])
+        && isValidString(data.text, 1, 1000)
+        && isValidOptionalMediaUrl(data, 'imageUrl')
+        && (!('type' in data) || data.type in ['text', 'image', 'system'])
+        && data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. บัญชีผู้ใช้งาน (users/{uid}) — จำกัดการอ่านเฉพาะเจ้าของหรือแอดมินเพื่อปกป้องข้อมูลส่วนบุคคล
     match /users/{uid} {
-      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow read: if isOwner(uid) || isAdmin();
       // สมัครสมาชิกเองได้เฉพาะบทบาท member หรือ foundation (ป้องกันการตั้งตัวเองเป็น admin)
-      allow create: if isSignedIn()
-        && request.auth.uid == uid
-        && request.resource.data.role in ['member', 'foundation'];
-      // เจ้าของแก้ไขโปรไฟล์ตัวเองได้โดยไม่เปลี่ยน role; แอดมินแก้ไข/เปลี่ยน role ได้ทั้งหมด
-      allow update: if isAdmin() || (
-        isSignedIn()
-        && request.auth.uid == uid
-        && request.resource.data.role == resource.data.role
+      allow create: if isValidUser(request.resource.data) && (
+        (isOwner(uid) && request.resource.data.role in ['member', 'foundation'])
+        || isAdmin()
       );
+      // เจ้าของแก้ไขโปรไฟล์ตัวเองได้โดยไม่เปลี่ยน role; แอดมินแก้ไข/เปลี่ยน role ได้ทั้งหมด
+      allow update: if isValidUser(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt'])
+        && (
+          (isOwner(uid) && request.resource.data.role == resource.data.role)
+          || isAdmin()
+        );
       allow delete: if isAdmin();
     }
 
     // 2. UC1: รายงานพบสัตว์จรจัด (stray_reports)
     match /stray_reports/{reportId} {
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin()
+      allow create: if isSignedIn()
+        && uidUnchanged('reportedByUid')
+        && (!('isSample' in request.resource.data) || request.resource.data.isSample == false || isAdmin())
+        && isValidStrayReport(request.resource.data);
+      allow update: if isSignedIn()
+        && isValidStrayReport(request.resource.data)
+        && (
+          isAdmin()
+          || (resource.data.reportedByUid == request.auth.uid
+              && areImmutableFieldsUnchanged(['reportedByUid', 'reportedAt', 'isSample']))
+          || (isFoundation()
+              && areImmutableFieldsUnchanged(['reportedByUid', 'reportedAt', 'reportedByName', 'location', 'type', 'description', 'imageUrl', 'isSample']))
+          || isValidStrayVerificationUpdate()
+        );
+      allow delete: if isAdmin()
         || (isSignedIn() && resource.data.reportedByUid == request.auth.uid);
     }
 
     // 3. UC2: ประกาศตามหาสัตว์หาย (lost_pets)
     match /lost_pets/{petId} {
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin()
+      allow create: if isSignedIn()
+        && uidUnchanged('ownerUid')
+        && isValidLostPet(request.resource.data);
+      allow update: if isSignedIn()
+        && isValidLostPet(request.resource.data)
+        && (
+          isAdmin()
+          || (resource.data.ownerUid == request.auth.uid
+              && areImmutableFieldsUnchanged(['ownerUid', 'createdAt']))
+        );
+      allow delete: if isAdmin()
         || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
     }
 
     // 4. UC3: ประกาศหาบ้านโดยมูลนิธิ (adoptions)
     match /adoptions/{adoptionId} {
       allow read: if true;
-      allow create: if isFoundation();
-      allow update, delete: if isAdmin()
+      allow create: if isFoundation()
+        && uidUnchanged('createdByUid')
+        && isValidAdoption(request.resource.data);
+      allow update: if isValidAdoption(request.resource.data)
+        && (
+          isAdmin()
+          || (isFoundation()
+              && resource.data.createdByUid == request.auth.uid
+              && areImmutableFieldsUnchanged(['createdByUid', 'createdAt']))
+        );
+      allow delete: if isAdmin()
         || (isFoundation() && resource.data.createdByUid == request.auth.uid);
     }
 
@@ -66,8 +724,15 @@ service cloud.firestore {
       allow read: if isFoundation()
         || (isSignedIn() && resource.data.requesterUid == request.auth.uid);
       allow create: if isSignedIn()
-        && request.resource.data.requesterUid == request.auth.uid;
-      allow update: if isFoundation();
+        && uidUnchanged('requesterUid')
+        && request.resource.data.status == 'pending'
+        && isValidAdoptionRequest(request.resource.data);
+      allow update: if isFoundation()
+        && areImmutableFieldsUnchanged([
+          'adoptionId', 'petName', 'foundationId', 'requesterUid',
+          'requesterName', 'phone', 'note', 'createdAt'
+        ])
+        && isValidAdoptionRequest(request.resource.data);
       allow delete: if isAdmin()
         || (isSignedIn() && resource.data.requesterUid == request.auth.uid);
     }
@@ -75,7 +740,8 @@ service cloud.firestore {
     // 6. UC4: ข้อมูลมูลนิธิ (foundations)
     match /foundations/{foundationId} {
       allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin() && isValidFoundation(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     // 7. ระบบลงทะเบียนสัตว์เลี้ยงของผู้ใช้ (user_pets)
@@ -83,9 +749,59 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
       allow create: if isSignedIn()
-        && request.resource.data.ownerUid == request.auth.uid;
-      allow update, delete: if isAdmin()
+        && uidUnchanged('ownerUid')
+        && isValidUserPet(request.resource.data);
+      allow update: if isValidUserPet(request.resource.data)
+        && (
+          isAdmin()
+          || (isSignedIn()
+              && resource.data.ownerUid == request.auth.uid
+              && uidNotModified('ownerUid')
+              && request.resource.data.petCode == resource.data.petCode
+              && areImmutableFieldsUnchanged(['ownerUid', 'petCode', 'createdAt']))
+        );
+      allow delete: if isAdmin()
         || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+    }
+
+    // 8. ระบบแชทสื่อสารแบบเรียลไทม์ (chat_rooms และ messages) — Version 2
+    match /chat_rooms/{roomId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid in resource.data.participantUids
+        || (resource.data.roomType == 'foundation' && isFoundation())
+        || isAdmin()
+      );
+      allow create: if isSignedIn()
+        && uidUnchanged('createdByUid')
+        && request.auth.uid in request.resource.data.participantUids
+        && isValidChatRoom(request.resource.data);
+      allow update: if isSignedIn()
+        && isValidChatRoom(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            (request.auth.uid in resource.data.participantUids
+              || (resource.data.roomType == 'foundation' && isFoundation()))
+            && areImmutableFieldsUnchanged([
+              'participantUids', 'createdByUid', 'createdAt', 'roomType', 'foundationId'
+            ])
+          )
+        );
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if canAccessParentChatRoom(roomId);
+        allow create: if canAccessParentChatRoom(roomId)
+          && uidUnchanged('senderUid')
+          && isValidChatMessage(request.resource.data);
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Default Deny — ปฏิเสธการเข้าถึงคอลเลกชันอื่นทั้งหมดโดยอัตโนมัติ
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

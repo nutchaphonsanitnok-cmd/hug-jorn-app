@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../data/app_store.dart';
 import '../models/models.dart';
+import '../services/attribute_matching_service.dart';
 import '../services/map_launcher.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'chat_screen.dart';
 import 'home_shell.dart';
 import 'map_screen.dart' show distanceText;
 
-/// หน้าหาบ้าน: สัตว์ที่รอครอบครัวใหม่
+/// หน้าหาบ้าน: สัตว์ที่รอครอบครัวใหม่ + Faceted Search (AND / OR / NOT ตามสไลด์บทที่ 2.5)
 class AdoptionScreen extends StatefulWidget {
   const AdoptionScreen({super.key});
 
@@ -18,7 +20,185 @@ class AdoptionScreen extends StatefulWidget {
 
 class _AdoptionScreenState extends State<AdoptionScreen> {
   final _store = AppStore.instance;
-  AnimalType? _filter; // null = ทั้งหมด
+  AnimalType? _quickType; // null = ทั้งหมด
+  AttributeFilter _advancedFilter = const AttributeFilter();
+
+  void _openFacetedFilterSheet() {
+    var sex = _advancedFilter.sex;
+    var bodySize = _advancedFilter.bodySize;
+    final colors = {..._advancedFilter.coatColors};
+    final excludedColors = {..._advancedFilter.excludedColors};
+    var vaccinatedOnly = _advancedFilter.vaccinatedOnly;
+    var sterilizedOnly = _advancedFilter.sterilizedOnly;
+    var logicMode = _advancedFilter.logicMode;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.82),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'ตัวกรองหลายมิติ (Faceted / Rule-Based)',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _quickType = null;
+                            _advancedFilter = const AttributeFilter();
+                          });
+                          Navigator.pop(ctx);
+                        },
+                        child: const Text('ล้างทั้งหมด'),
+                      ),
+                    ],
+                  ),
+                  const FieldLabel('เพศ'),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final sx in const ['ผู้', 'เมีย'])
+                        ChoiceChip(
+                          label: Text('เพศ$sx'),
+                          selected: sex == sx,
+                          onSelected: (v) =>
+                              setSheetState(() => sex = v ? sx : ''),
+                        ),
+                    ],
+                  ),
+                  const FieldLabel('ขนาดลำตัว'),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final sz in AnimalIdentityOptions.bodySizes)
+                        ChoiceChip(
+                          label: Text('ขนาด$sz'),
+                          selected: bodySize == sz,
+                          onSelected: (v) =>
+                              setSheetState(() => bodySize = v ? sz : ''),
+                        ),
+                    ],
+                  ),
+                  const FieldLabel('สีขนที่ต้องการ'),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final c in AnimalIdentityOptions.coatColors)
+                        FilterChip(
+                          label: Text(c, style: const TextStyle(fontSize: 12)),
+                          selected: colors.contains(c),
+                          onSelected: (v) => setSheetState(() {
+                            if (v) {
+                              colors.add(c);
+                              excludedColors.remove(c);
+                            } else {
+                              colors.remove(c);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                  const FieldLabel('สุขภาพ'),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      FilterChip(
+                        label: const Text('ฉีดวัคซีนแล้ว'),
+                        selected: vaccinatedOnly,
+                        onSelected: (v) =>
+                            setSheetState(() => vaccinatedOnly = v),
+                      ),
+                      FilterChip(
+                        label: const Text('ทำหมันแล้ว'),
+                        selected: sterilizedOnly,
+                        onSelected: (v) =>
+                            setSheetState(() => sterilizedOnly = v),
+                      ),
+                    ],
+                  ),
+                  const FieldLabel('กฎการกรอง (AND / OR)'),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final m in FilterLogicMode.values)
+                        ChoiceChip(
+                          label: Text(m.label,
+                              style: const TextStyle(fontSize: 12)),
+                          selected: logicMode == m,
+                          selectedColor: AppColors.yellow,
+                          onSelected: (_) =>
+                              setSheetState(() => logicMode = m),
+                        ),
+                    ],
+                  ),
+                  const FieldLabel('เงื่อนไข NOT (ตัดสีขนที่ไม่ต้องการ)'),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final c in AnimalIdentityOptions.coatColors.take(5))
+                        FilterChip(
+                          label: Text('ไม่ใช่สี$c',
+                              style: const TextStyle(fontSize: 11.5)),
+                          selected: excludedColors.contains(c),
+                          selectedColor: const Color(0xFFFFDAD6),
+                          onSelected: (v) => setSheetState(() {
+                            if (v) {
+                              excludedColors.add(c);
+                              colors.remove(c);
+                            } else {
+                              excludedColors.remove(c);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton(
+                    onPressed: () {
+                      setState(() {
+                        _advancedFilter = AttributeFilter(
+                          sex: sex,
+                          bodySize: bodySize,
+                          coatColors: colors,
+                          excludedColors: excludedColors,
+                          vaccinatedOnly: vaccinatedOnly,
+                          sterilizedOnly: sterilizedOnly,
+                          logicMode: logicMode,
+                          allowIncompleteData: true,
+                        );
+                      });
+                      Navigator.pop(ctx);
+                    },
+                    child: const Text('ใช้ตัวกรอง'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,8 +207,24 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
       child: ListenableBuilder(
         listenable: _store,
         builder: (context, _) {
+          final effectiveFilter = AttributeFilter(
+            types: _quickType != null ? {_quickType!} : const {},
+            sex: _advancedFilter.sex,
+            bodySize: _advancedFilter.bodySize,
+            coatColors: _advancedFilter.coatColors,
+            excludedColors: _advancedFilter.excludedColors,
+            vaccinatedOnly: _advancedFilter.vaccinatedOnly,
+            sterilizedOnly: _advancedFilter.sterilizedOnly,
+            logicMode: _advancedFilter.logicMode,
+            allowIncompleteData: true,
+          );
+
           final pets = _store.adoptions
-              .where((p) => _filter == null || p.type == _filter)
+              .where((p) => effectiveFilter.matches(
+                    AnimalAttributes.fromAdoptionPet(p),
+                    vaccinated: p.vaccinated,
+                    sterilized: p.sterilized,
+                  ))
               .toList()
             ..sort((a, b) => _store
                 .distanceTo(a.location)
@@ -37,36 +233,60 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, kNavBarSpace),
             children: [
-              const ScreenHeader(
-                  title: 'หาบ้าน', subtitle: 'สัตว์ที่รอครอบครัวใหม่'),
+              Row(
+                children: [
+                  const Expanded(
+                    child: ScreenHeader(
+                        title: 'หาบ้าน', subtitle: 'สัตว์ที่รอครอบครัวใหม่'),
+                  ),
+                  Badge(
+                    isLabelVisible: _advancedFilter.activeFilterCount > 0,
+                    label: Text('${_advancedFilter.activeFilterCount}'),
+                    child: IconButton.filledTonal(
+                      tooltip: 'ตัวกรองหลายมิติ (AND / OR / NOT)',
+                      onPressed: _openFacetedFilterSheet,
+                      icon: const Icon(Icons.tune),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 14),
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 children: [
                   ChoiceChip(
                     label: const Text('ทั้งหมด'),
-                    selected: _filter == null,
-                    onSelected: (_) => setState(() => _filter = null),
+                    selected: _quickType == null,
+                    onSelected: (_) => setState(() => _quickType = null),
                   ),
                   ChoiceChip(
                     label: const Text('สุนัข'),
-                    selected: _filter == AnimalType.dog,
+                    selected: _quickType == AnimalType.dog,
                     onSelected: (_) =>
-                        setState(() => _filter = AnimalType.dog),
+                        setState(() => _quickType = AnimalType.dog),
                   ),
                   ChoiceChip(
                     label: const Text('แมว'),
-                    selected: _filter == AnimalType.cat,
+                    selected: _quickType == AnimalType.cat,
                     onSelected: (_) =>
-                        setState(() => _filter = AnimalType.cat),
+                        setState(() => _quickType = AnimalType.cat),
                   ),
+                  if (_advancedFilter.activeFilterCount > 0)
+                    ActionChip(
+                      avatar: const Icon(Icons.close, size: 15),
+                      label: Text(
+                          'ล้างตัวกรอง (${_advancedFilter.activeFilterCount})'),
+                      onPressed: () => setState(
+                          () => _advancedFilter = const AttributeFilter()),
+                    ),
                 ],
               ),
               const SizedBox(height: 12),
               if (pets.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(32),
-                  child: Center(child: Text('ยังไม่มีประกาศหาบ้าน')),
+                  child: Center(child: Text('ไม่พบประกาศหาบ้านตามเงื่อนไข')),
                 ),
               for (final p in pets)
                 Padding(
@@ -84,6 +304,10 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
 List<Widget> _tags(AdoptionPet p) => [
       TagChip(p.age),
       TagChip(p.sex),
+      if (p.bodySize.isNotEmpty)
+        TagChip('ขนาด${p.bodySize}', color: const Color(0xFFD6E8ED)),
+      if (p.coatColor.isNotEmpty)
+        TagChip('สี${p.coatColor}', color: AppColors.yellow),
       if (p.vaccinated) const TagChip('ฉีดวัคซีนแล้ว'),
       if (p.sterilized) const TagChip('ทำหมันแล้ว'),
     ];
@@ -184,21 +408,49 @@ class _AdoptionCard extends StatelessWidget {
                 ],
                 const SizedBox(height: 14),
                 if (f != null) ...[
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(46),
-                      foregroundColor: AppColors.brown,
-                      side: const BorderSide(color: AppColors.border),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
-                    ),
-                    onPressed: () => MapLauncher.showNavigationSheet(
-                      ctx,
-                      title: f.name,
-                      location: f.location,
-                    ),
-                    icon: const Icon(Icons.directions),
-                    label: const Text('นำทางไปมูลนิธิ (Google / Apple Maps)'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(46),
+                            foregroundColor: AppColors.brown,
+                            side: const BorderSide(color: AppColors.border),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            openChatWithFoundation(
+                              context,
+                              f,
+                              contextTitle: 'สอบถามรับเลี้ยง "${pet.name}"',
+                            );
+                          },
+                          icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                          label: const Text('แชทกับมูลนิธิ'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(46),
+                            foregroundColor: AppColors.brown,
+                            side: const BorderSide(color: AppColors.border),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
+                          ),
+                          onPressed: () => MapLauncher.showNavigationSheet(
+                            ctx,
+                            title: f.name,
+                            location: f.location,
+                          ),
+                          icon: const Icon(Icons.directions, size: 18),
+                          label: const Text('นำทาง'),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                 ],

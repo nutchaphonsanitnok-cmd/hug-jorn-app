@@ -24,6 +24,8 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   final _health = TextEditingController();
   AnimalType _type = AnimalType.dog;
   String? _sex;
+  String _bodySize = 'กลาง';
+  String _coatColor = '';
   bool _vaccinated = false;
   bool _sterilized = false;
   Uint8List? _image;
@@ -70,6 +72,8 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
       breed: _breed.text.trim(),
       age: _age.text.trim(),
       sex: _sex!,
+      bodySize: _bodySize,
+      coatColor: _coatColor,
       vaccinated: _vaccinated,
       sterilized: _sterilized,
       health: _health.text.trim(),
@@ -160,6 +164,32 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
                           label: Text(s),
                           selected: _sex == s,
                           onSelected: (_) => setState(() => _sex = s),
+                        ),
+                    ],
+                  ),
+                  const FieldLabel('ขนาดลำตัวและสีขน (ช่วยกรองหาบ้าน)'),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final sz in AnimalIdentityOptions.bodySizes)
+                        ChoiceChip(
+                          label: Text('ขนาด$sz'),
+                          selected: _bodySize == sz,
+                          onSelected: (_) => setState(() => _bodySize = sz),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final c in AnimalIdentityOptions.coatColors)
+                        ChoiceChip(
+                          label: Text(c, style: const TextStyle(fontSize: 12)),
+                          selected: _coatColor == c,
+                          onSelected: (v) =>
+                              setState(() => _coatColor = v ? c : ''),
                         ),
                     ],
                   ),
