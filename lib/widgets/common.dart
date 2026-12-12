@@ -372,3 +372,798 @@ void showSnack(BuildContext context, String msg) {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(msg)));
 }
+
+/// ปุ่มสลับมุมมอง List ↔ Grid สไตล์ Material 3 (เหมือนรูปตัวอย่างที่ผู้ใช้แนบ)
+class ViewModeTogglePill extends StatelessWidget {
+  const ViewModeTogglePill({
+    super.key,
+    required this.isGrid,
+    required this.onChanged,
+  });
+
+  final bool isGrid;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    const selectedBg = Color(0xFFC2E7FF);
+    const selectedFg = Color(0xFF004A77);
+    const unselectedFg = Color(0xFF1F1F1F);
+    const borderColor = Color(0xFF8E918F);
+
+    return Container(
+      height: 36,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: borderColor, width: 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _segment(
+            selected: !isGrid,
+            icon: Icons.menu_rounded,
+            tooltip: 'มุมมองรายการ (List)',
+            selectedBg: selectedBg,
+            selectedFg: selectedFg,
+            unselectedFg: unselectedFg,
+            onTap: () => onChanged(false),
+          ),
+          Container(width: 1, height: 36, color: borderColor),
+          _segment(
+            selected: isGrid,
+            icon: Icons.grid_view_rounded,
+            tooltip: 'มุมมองรูปใหญ่ (Grid)',
+            selectedBg: selectedBg,
+            selectedFg: selectedFg,
+            unselectedFg: unselectedFg,
+            onTap: () => onChanged(true),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _segment({
+    required bool selected,
+    required IconData icon,
+    required String tooltip,
+    required Color selectedBg,
+    required Color selectedFg,
+    required Color unselectedFg,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          color: selected ? selectedBg : Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (selected) ...[
+                Icon(Icons.check_rounded, size: 16, color: selectedFg),
+                const SizedBox(width: 4),
+              ],
+              Icon(
+                icon,
+                size: 18,
+                color: selected ? selectedFg : unselectedFg,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// เปิดดูรูปภาพสัตว์แบบเต็มจอ (สไลด์หลายรูป + ซูมเข้าออกได้ + แสดง/ซ่อนรายละเอียดด้านล่าง)
+void showFullScreenGallery(
+  BuildContext context, {
+  List<Uint8List> bytesList = const [],
+  List<String> imageUrls = const [],
+  int initialIndex = 0,
+  String title = '',
+  String subtitle = '',
+  List<String> badges = const [],
+  String description = '',
+}) {
+  final total = bytesList.isNotEmpty ? bytesList.length : imageUrls.length;
+  if (total == 0) return;
+
+  Navigator.of(context, rootNavigator: true).push(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => FullScreenPhotoViewer(
+        bytesList: bytesList,
+        imageUrls: imageUrls,
+        initialIndex: initialIndex.clamp(0, total - 1),
+        title: title,
+        subtitle: subtitle,
+        badges: badges,
+        description: description,
+      ),
+    ),
+  );
+}
+
+class FullScreenPhotoViewer extends StatefulWidget {
+  const FullScreenPhotoViewer({
+    super.key,
+    this.bytesList = const [],
+    this.imageUrls = const [],
+    this.initialIndex = 0,
+    this.title = '',
+    this.subtitle = '',
+    this.badges = const [],
+    this.description = '',
+  });
+
+  final List<Uint8List> bytesList;
+  final List<String> imageUrls;
+  final int initialIndex;
+  final String title;
+  final String subtitle;
+  final List<String> badges;
+  final String description;
+
+  @override
+  State<FullScreenPhotoViewer> createState() => _FullScreenPhotoViewerState();
+}
+
+class _FullScreenPhotoViewerState extends State<FullScreenPhotoViewer> {
+  late final PageController _pageCtrl =
+      PageController(initialPage: widget.initialIndex);
+  late int _index = widget.initialIndex;
+  bool _showOverlay = true;
+
+  int get _total => widget.bytesList.isNotEmpty
+      ? widget.bytesList.length
+      : widget.imageUrls.length;
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  Widget _buildImage(int i) {
+    if (widget.bytesList.isNotEmpty && i < widget.bytesList.length) {
+      return Image.memory(widget.bytesList[i], fit: BoxFit.contain);
+    }
+    final url = widget.imageUrls[i];
+    if (url.startsWith('data:image')) {
+      final decoded = decodeDataUri(url);
+      if (decoded != null) {
+        return Image.memory(decoded, fit: BoxFit.contain);
+      }
+    }
+    return Image.network(
+      url,
+      fit: BoxFit.contain,
+      loadingBuilder: (_, child, progress) => progress == null
+          ? child
+          : const Center(
+              child: CircularProgressIndicator(color: Colors.white),
+            ),
+      errorBuilder: (_, __, ___) => const Center(
+        child: Icon(Icons.broken_image_outlined,
+            color: Colors.white54, size: 56),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasDetails = widget.title.isNotEmpty ||
+        widget.subtitle.isNotEmpty ||
+        widget.badges.isNotEmpty ||
+        widget.description.isNotEmpty;
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          // ภาพเต็มจอพร้อมหยิกซูมได้ (Pinch-to-zoom)
+          Positioned.fill(
+            child: PageView.builder(
+              controller: _pageCtrl,
+              itemCount: _total,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (_, i) => GestureDetector(
+                onTap: () => setState(() => _showOverlay = !_showOverlay),
+                child: InteractiveViewer(
+                  minScale: 1.0,
+                  maxScale: 4.5,
+                  child: Center(child: _buildImage(i)),
+                ),
+              ),
+            ),
+          ),
+
+          // แถบด้านบน (จำนวนรูป + ปุ่มซ่อนรายละเอียด + ปุ่มปิด)
+          if (_showOverlay)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                padding: EdgeInsets.fromLTRB(
+                    12, MediaQuery.paddingOf(context).top + 8, 12, 12),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.black87, Colors.transparent],
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'ปิด',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close,
+                          color: Colors.white, size: 26),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        '${_index + 1} / $_total',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'แตะภาพเพื่อซ่อน/แสดงข้อความ',
+                      onPressed: () =>
+                          setState(() => _showOverlay = !_showOverlay),
+                      icon: const Icon(Icons.fullscreen,
+                          color: Colors.white, size: 24),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          // ปุ่มเลื่อนซ้าย-ขวา (สำหรับหลายรูป)
+          if (_showOverlay && _total > 1) ...[
+            if (_index > 0)
+              Positioned(
+                left: 10,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: IconButton.filled(
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black54,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => _pageCtrl.previousPage(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                    ),
+                    icon: const Icon(Icons.chevron_left, size: 28),
+                  ),
+                ),
+              ),
+            if (_index < _total - 1)
+              Positioned(
+                right: 10,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: IconButton.filled(
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black54,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => _pageCtrl.nextPage(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                    ),
+                    icon: const Icon(Icons.chevron_right, size: 28),
+                  ),
+                ),
+              ),
+          ],
+
+          // แถบรายละเอียดสัตว์ด้านล่าง (ซ่อนได้ด้วยการแตะที่ภาพ)
+          if (_showOverlay && hasDetails)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: EdgeInsets.fromLTRB(
+                    18, 22, 18, MediaQuery.paddingOf(context).bottom + 18),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [Colors.black87, Colors.black54, Colors.transparent],
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.title.isNotEmpty)
+                      Text(
+                        widget.title,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    if (widget.subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        widget.subtitle,
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 13),
+                      ),
+                    ],
+                    if (widget.badges.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final b in widget.badges)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.white24,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                b,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (widget.description.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        widget.description,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 13),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    const Text(
+                      'แตะที่รูปเพื่อซ่อน/แสดงข้อความ · หยิกเพื่อซูมดูรายละเอียด',
+                      style: TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// กรอบสไลด์รูปหลายรูปสำหรับหน้ารายละเอียด (แตะเพื่อเปิดดูเต็มจอได้ทันที)
+class MultiPhotoCarousel extends StatefulWidget {
+  const MultiPhotoCarousel({
+    super.key,
+    this.bytesList = const [],
+    this.imageUrls = const [],
+    this.height = 200,
+    this.radius = 16,
+    this.title = '',
+    this.subtitle = '',
+    this.badges = const [],
+    this.description = '',
+  });
+
+  final List<Uint8List> bytesList;
+  final List<String> imageUrls;
+  final double height;
+  final double radius;
+  final String title;
+  final String subtitle;
+  final List<String> badges;
+  final String description;
+
+  @override
+  State<MultiPhotoCarousel> createState() => _MultiPhotoCarouselState();
+}
+
+class _MultiPhotoCarouselState extends State<MultiPhotoCarousel> {
+  int _index = 0;
+
+  int get _count => widget.bytesList.isNotEmpty
+      ? widget.bytesList.length
+      : widget.imageUrls.length;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_count == 0) {
+      return PhotoBox(
+        height: widget.height,
+        width: double.infinity,
+        radius: widget.radius,
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(widget.radius),
+      child: SizedBox(
+        width: double.infinity,
+        height: widget.height,
+        child: Stack(
+          children: [
+            PageView.builder(
+              itemCount: _count,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (_, i) => GestureDetector(
+                onTap: () => showFullScreenGallery(
+                  context,
+                  bytesList: widget.bytesList,
+                  imageUrls: widget.imageUrls,
+                  initialIndex: i,
+                  title: widget.title,
+                  subtitle: widget.subtitle,
+                  badges: widget.badges,
+                  description: widget.description,
+                ),
+                child: PhotoBox(
+                  bytes: widget.bytesList.isNotEmpty
+                      ? widget.bytesList[i]
+                      : null,
+                  imageUrl: widget.bytesList.isEmpty
+                      ? widget.imageUrls[i]
+                      : null,
+                  width: double.infinity,
+                  height: widget.height,
+                  radius: 0,
+                ),
+              ),
+            ),
+            // ปุ่มขยายดูเต็มจอมุมซ้ายล่าง
+            Positioned(
+              left: 10,
+              bottom: 10,
+              child: GestureDetector(
+                onTap: () => showFullScreenGallery(
+                  context,
+                  bytesList: widget.bytesList,
+                  imageUrls: widget.imageUrls,
+                  initialIndex: _index,
+                  title: widget.title,
+                  subtitle: widget.subtitle,
+                  badges: widget.badges,
+                  description: widget.description,
+                ),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.fullscreen, color: Colors.white, size: 15),
+                      SizedBox(width: 4),
+                      Text(
+                        'ดูเต็มจอ',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (_count > 1)
+              Positioned(
+                right: 10,
+                bottom: 10,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${_index + 1}/$_count',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// ช่องอัปโหลดรูปภาพสัตว์หลายรูป (สูงสุด [maxImages] รูป)
+/// รองรับทั้งถ่ายภาพด้วยกล้อง และเลือกหลายรูปพร้อมกันจากคลังภาพ
+class MultiImagePickBox extends StatelessWidget {
+  const MultiImagePickBox({
+    super.key,
+    required this.images,
+    required this.onChanged,
+    this.existingUrls = const [],
+    this.onRemoveExistingUrl,
+    this.maxImages = 5,
+    this.label = 'ถ่ายรูป / อัปโหลดรูปภาพสัตว์ (ได้สูงสุด 5 รูป)',
+  });
+
+  final List<Uint8List> images;
+  final ValueChanged<List<Uint8List>> onChanged;
+  final List<String> existingUrls;
+  final ValueChanged<int>? onRemoveExistingUrl;
+  final int maxImages;
+  final String label;
+
+  int get _totalCount => existingUrls.length + images.length;
+
+  Future<void> _pick(BuildContext context) async {
+    final remaining = maxImages - _totalCount;
+    if (remaining <= 0) {
+      showSnack(context, 'อัปโหลดได้สูงสุด $maxImages รูป');
+      return;
+    }
+
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('ถ่ายรูปด้วยกล้อง'),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: Text('เลือกจากคลังภาพ (เลือกเพิ่มได้อีก $remaining รูป)'),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null) return;
+
+    final picker = ImagePicker();
+    try {
+      if (choice == 'camera') {
+        final file = await picker.pickImage(
+          source: ImageSource.camera,
+          maxWidth: 1280,
+          imageQuality: 85,
+        );
+        if (file == null) return;
+        final bytes = await file.readAsBytes();
+        onChanged([...images, bytes]);
+      } else {
+        final files = await picker.pickMultiImage(
+          maxWidth: 1280,
+          imageQuality: 85,
+        );
+        if (files.isEmpty) return;
+        final next = [...images];
+        for (final f in files.take(remaining)) {
+          next.add(await f.readAsBytes());
+        }
+        onChanged(next);
+      }
+    } catch (_) {
+      if (context.mounted) {
+        showSnack(context, 'อัปโหลดรูปภาพล้มเหลว กรุณาลองใหม่');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = _totalCount;
+
+    return CustomPaint(
+      painter: _DashedBorderPainter(),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        child: total == 0
+            ? GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _pick(context),
+                child: SizedBox(
+                  height: 112,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.add_photo_alternate_outlined,
+                          size: 30, color: AppColors.muted),
+                      const SizedBox(height: 6),
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            color: AppColors.muted, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height: 108,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        // รูปเดิมที่บันทึกอยู่แล้ว (กรณีแก้ไข)
+                        for (var i = 0; i < existingUrls.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: Stack(
+                              children: [
+                                GestureDetector(
+                                  onTap: () => showFullScreenGallery(
+                                    context,
+                                    imageUrls: existingUrls,
+                                    initialIndex: i,
+                                  ),
+                                  child: PhotoBox(
+                                    imageUrl: existingUrls[i],
+                                    width: 104,
+                                    height: 104,
+                                    radius: 12,
+                                  ),
+                                ),
+                                if (onRemoveExistingUrl != null)
+                                  Positioned(
+                                    top: 4,
+                                    right: 4,
+                                    child: GestureDetector(
+                                      onTap: () => onRemoveExistingUrl!(i),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(4),
+                                        decoration: const BoxDecoration(
+                                          color: Colors.black54,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(Icons.close,
+                                            size: 13, color: Colors.white),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        // รูปใหม่ที่เพิ่งเลือก
+                        for (var i = 0; i < images.length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: Stack(
+                              children: [
+                                GestureDetector(
+                                  onTap: () => showFullScreenGallery(
+                                    context,
+                                    bytesList: images,
+                                    initialIndex: i,
+                                  ),
+                                  child: PhotoBox(
+                                    bytes: images[i],
+                                    width: 104,
+                                    height: 104,
+                                    radius: 12,
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 4,
+                                  right: 4,
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      final next = [...images]..removeAt(i);
+                                      onChanged(next);
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.all(4),
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.close,
+                                          size: 13, color: Colors.white),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        // ปุ่มเพิ่มรูปเพิ่ม
+                        if (total < maxImages)
+                          GestureDetector(
+                            onTap: () => _pick(context),
+                            child: Container(
+                              width: 92,
+                              height: 104,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF5F1E9),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: const Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.add_photo_alternate_outlined,
+                                      color: AppColors.brown, size: 24),
+                                  SizedBox(height: 4),
+                                  Text(
+                                    'เพิ่มรูป',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.brown,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Text(
+                        'เลือกแล้ว $total/$maxImages รูป (แตะรูปเพื่อดูเต็มจอ)',
+                        style: const TextStyle(
+                            fontSize: 11.5, color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}

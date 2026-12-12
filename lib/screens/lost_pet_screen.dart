@@ -36,6 +36,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
   final _signatureCache = <String, ImageSignature?>{};
 
   int _searchMode = 0; // 0 = ค้นหาจากลักษณะ, 1 = ค้นหาจากภาพ
+  bool _isGrid = false; // false = List, true = Grid (รูปใหญ่)
   Uint8List? _queryImage;
   bool _searching = false;
   List<_Match>? _results;
@@ -221,19 +222,25 @@ class _LostPetScreenState extends State<LostPetScreen> {
                 const SizedBox(height: 20),
                 Row(
                   children: [
-                    Text(
-                      'ผลการค้นหา (${_results!.length} รายการ)',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: 15),
+                    Expanded(
+                      child: Text(
+                        'ผลการค้นหา (${_results!.length} รายการ)',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 15),
+                      ),
                     ),
-                    const Spacer(),
                     TextButton(
                       onPressed: () => setState(() => _results = null),
                       child: const Text('ล้างผลค้นหา',
                           style: TextStyle(fontSize: 12)),
                     ),
+                    ViewModeTogglePill(
+                      isGrid: _isGrid,
+                      onChanged: (v) => setState(() => _isGrid = v),
+                    ),
                   ],
                 ),
+                const SizedBox(height: 6),
                 Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding:
@@ -262,31 +269,48 @@ class _LostPetScreenState extends State<LostPetScreen> {
                     padding: EdgeInsets.all(20),
                     child: Center(
                         child: Text('ไม่พบประกาศที่ตรงกับเงื่อนไขการกรอง')),
-                  ),
-                for (final m in _results!)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _LostPetTile(match: m),
-                  ),
+                  )
+                else if (_isGrid)
+                  _buildLostPetGrid(_results!)
+                else
+                  for (final m in _results!)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _LostPetTile(match: m),
+                    ),
               ],
 
               // ส่วนที่ 2: น้อง ๆ ที่หายไป (แสดงเสมอตาม Mockup หน้า 14)
               const SizedBox(height: 18),
-              const Text(
-                'น้อง ๆ ที่หายไป',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'น้อง ๆ ที่หายไป (${allLost.length})',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 15),
+                    ),
+                  ),
+                  ViewModeTogglePill(
+                    isGrid: _isGrid,
+                    onChanged: (v) => setState(() => _isGrid = v),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               if (allLost.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),
                   child: Center(child: Text('ยังไม่มีประกาศสัตว์หาย')),
-                ),
-              for (final p in allLost)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _LostPetTile(match: _Match(p, -1)),
-                ),
+                )
+              else if (_isGrid)
+                _buildLostPetGrid([for (final p in allLost) _Match(p, -1)])
+              else
+                for (final p in allLost)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _LostPetTile(match: _Match(p, -1)),
+                  ),
             ],
           );
         },
@@ -456,6 +480,21 @@ class _LostPetScreenState extends State<LostPetScreen> {
     );
   }
 
+  Widget _buildLostPetGrid(List<_Match> items) {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: items.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 0.72,
+      ),
+      itemBuilder: (_, i) => _LostPetGridCard(match: items[i]),
+    );
+  }
+
   Widget _buildImageSearchCard() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -483,6 +522,24 @@ class _LostPetScreenState extends State<LostPetScreen> {
   }
 }
 
+void _openLostPetGallery(BuildContext context, LostPet p) {
+  showFullScreenGallery(
+    context,
+    bytesList: p.allImages,
+    imageUrls: p.allImageUrls,
+    title: p.name,
+    subtitle: '${p.type.label} · ${p.breed} · หายเมื่อ ${thaiDate(p.lostAt)}',
+    badges: [
+      p.statusLabel,
+      if (p.coatColor.isNotEmpty) 'สี${p.coatColor}',
+      if (p.bodySize.isNotEmpty) 'ขนาด${p.bodySize}',
+      if (p.animalId.isNotEmpty) 'ID: ${p.animalId}',
+    ],
+    description:
+        'พบล่าสุด: ${p.lastSeenPlace} · ติดต่อ: ${p.contact}${p.distinctiveMark.isNotEmpty ? ' · ตำหนิ: ${p.distinctiveMark}' : ''}',
+  );
+}
+
 class _LostPetTile extends StatelessWidget {
   const _LostPetTile({required this.match});
   final _Match match;
@@ -497,17 +554,47 @@ class _LostPetTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = match.pet;
     final pct = (match.score * 100).round();
+    final photoCount =
+        p.allImages.isNotEmpty ? p.allImages.length : p.allImageUrls.length;
     return AppCard(
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => LostPetDetailScreen(pet: p)),
       ),
       child: Row(
         children: [
-          PhotoBox(
-              bytes: p.primaryImage,
-              imageUrl: p.primaryImageUrl,
-              width: 54,
-              height: 54),
+          GestureDetector(
+            onTap: photoCount > 0 ? () => _openLostPetGallery(context, p) : null,
+            child: Stack(
+              children: [
+                PhotoBox(
+                    bytes: p.primaryImage,
+                    imageUrl: p.primaryImageUrl,
+                    width: 58,
+                    height: 58),
+                if (photoCount > 1)
+                  Positioned(
+                    right: 3,
+                    bottom: 3,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '$photoCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -560,6 +647,152 @@ class _LostPetTile extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _LostPetGridCard extends StatelessWidget {
+  const _LostPetGridCard({required this.match});
+  final _Match match;
+
+  Color _badgeColor(int pct) {
+    if (pct >= 80) return AppColors.green;
+    if (pct >= 60) return AppColors.yellow;
+    return AppColors.pink;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = match.pet;
+    final pct = (match.score * 100).round();
+    final photoCount =
+        p.allImages.isNotEmpty ? p.allImages.length : p.allImageUrls.length;
+
+    return AppCard(
+      padding: EdgeInsets.zero,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => LostPetDetailScreen(pet: p)),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  GestureDetector(
+                    onTap: photoCount > 0
+                        ? () => _openLostPetGallery(context, p)
+                        : null,
+                    child: PhotoBox(
+                      bytes: p.primaryImage,
+                      imageUrl: p.primaryImageUrl,
+                      width: double.infinity,
+                      height: double.infinity,
+                      radius: 0,
+                    ),
+                  ),
+                  if (match.score >= 0)
+                    Positioned(
+                      left: 6,
+                      top: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: _badgeColor(pct),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '$pct%',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 11.5),
+                        ),
+                      ),
+                    ),
+                  if (photoCount > 0)
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: GestureDetector(
+                        onTap: () => _openLostPetGallery(context, p),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.fullscreen,
+                                  color: Colors.white, size: 13),
+                              if (photoCount > 1) ...[
+                                const SizedBox(width: 3),
+                                Text(
+                                  '$photoCount',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          p.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                      if (p.isFound)
+                        const Icon(Icons.check_circle,
+                            size: 14, color: Color(0xFF34A853)),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    p.lastSeenPlace,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                  Text(
+                    thaiDate(p.lostAt),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

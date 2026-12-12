@@ -29,6 +29,7 @@ rules_version = '2';
 //   - location: latlng (required, GeoPoint)
 //   - reportedAt: timestamp (required, immutable for non-admin)
 //   - imageUrl: string | null (optional, empty, http/https URL <= 2048, or compressed data:image/* base64 <= 350000)
+//   - imageUrls: list<string> (optional, max 5 valid media URLs or data URIs)
 //   - reportedByUid: string (required, must match auth.uid on create, immutable)
 //   - reportedByName: string (optional, 0..100 chars)
 //   - isSample: bool (optional, only admin may set true)
@@ -101,6 +102,7 @@ rules_version = '2';
 //   - foundationId: string (required, 0..128 chars)
 //   - location: latlng (required, GeoPoint)
 //   - imageUrl: string | null (optional, empty, http/https URL <= 2048, or compressed data:image/* base64 <= 350000)
+//   - imageUrls: list<string> (optional, max 5 valid media URLs or data URIs)
 //   - createdByUid: string (required, must match auth.uid on create, immutable for non-admin)
 //   - status: string (required, 'available' | 'reserved' | 'adopted')
 //   - createdAt: timestamp (required, immutable for non-admin)
@@ -161,6 +163,7 @@ rules_version = '2';
 //   - ownerName: string (optional, 0..300 chars)
 //   - ownerUid: string (required, must match auth.uid on create, immutable for owner)
 //   - imageUrl: string | null (optional, empty, http/https URL <= 2048, or compressed data:image/* base64 <= 350000)
+//   - imageUrls: list<string> (optional, max 5 valid media URLs or data URIs)
 //   - createdAt: timestamp (required, immutable for owner)
 //   - updatedAt: timestamp (optional)
 //
@@ -409,7 +412,7 @@ service cloud.firestore {
     function isValidStrayReport(data) {
       return hasOnlyAllowedFields([
           'type', 'description', 'symptoms', 'status', 'location',
-          'reportedAt', 'imageUrl', 'reportedByUid', 'reportedByName',
+          'reportedAt', 'imageUrl', 'imageUrls', 'reportedByUid', 'reportedByName',
           'isSample', 'animalId', 'sex', 'bodySize', 'coatColor', 'pattern',
           'caseStatus', 'confirmCount', 'lastVerifiedAt',
           'lastUpdatedByName', 'updatedAt', 'handledByUid',
@@ -424,6 +427,7 @@ service cloud.firestore {
         && data.location is latlng
         && data.reportedAt is timestamp
         && isValidOptionalMediaUrl(data, 'imageUrl')
+        && (!('imageUrls' in data) || isValidMediaUrlList(data.imageUrls))
         && isValidString(data.reportedByUid, 0, 128)
         && isValidOptionalString(data, 'reportedByName', 100)
         && (!('isSample' in data) || data.isSample is bool)
@@ -509,7 +513,7 @@ service cloud.firestore {
           'animalId', 'bodySize', 'coatColor', 'pattern',
           'furLength', 'earType', 'tailType', 'distinctiveMark',
           'vaccinated', 'sterilized', 'health', 'foundationId', 'location',
-          'imageUrl', 'createdByUid', 'status', 'createdAt', 'updatedAt'
+          'imageUrl', 'imageUrls', 'createdByUid', 'status', 'createdAt', 'updatedAt'
         ])
         && hasRequiredFields(['name', 'type', 'vaccinated', 'sterilized', 'foundationId', 'location', 'createdByUid', 'status', 'createdAt'])
         && isValidString(data.name, 1, 100)
@@ -531,6 +535,7 @@ service cloud.firestore {
         && isValidString(data.foundationId, 0, 128)
         && data.location is latlng
         && isValidOptionalMediaUrl(data, 'imageUrl')
+        && (!('imageUrls' in data) || isValidMediaUrlList(data.imageUrls))
         && isValidString(data.createdByUid, 0, 128)
         && data.status in ['available', 'reserved', 'adopted']
         && data.createdAt is timestamp
@@ -586,7 +591,7 @@ service cloud.firestore {
           'physicalFeatures', 'color', 'age', 'sex',
           'bodySize', 'coatColor', 'pattern', 'furLength',
           'earType', 'tailType', 'distinctiveMark', 'ownerName',
-          'ownerUid', 'imageUrl', 'createdAt', 'updatedAt'
+          'ownerUid', 'imageUrl', 'imageUrls', 'createdAt', 'updatedAt'
         ])
         && hasRequiredFields(['petCode', 'name', 'type', 'ownerUid', 'createdAt'])
         && isValidString(data.petCode, 1, 60)
@@ -608,6 +613,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'ownerName', 300)
         && isValidString(data.ownerUid, 1, 128)
         && isValidOptionalMediaUrl(data, 'imageUrl')
+        && (!('imageUrls' in data) || isValidMediaUrlList(data.imageUrls))
         && data.createdAt is timestamp
         && isValidOptionalTimestamp(data, 'updatedAt');
     }
@@ -692,7 +698,7 @@ service cloud.firestore {
           || (resource.data.reportedByUid == request.auth.uid
               && areImmutableFieldsUnchanged(['reportedByUid', 'reportedAt', 'isSample']))
           || (isFoundation()
-              && areImmutableFieldsUnchanged(['reportedByUid', 'reportedAt', 'reportedByName', 'location', 'type', 'description', 'imageUrl', 'isSample']))
+              && areImmutableFieldsUnchanged(['reportedByUid', 'reportedAt', 'reportedByName', 'location', 'type', 'description', 'imageUrl', 'imageUrls', 'isSample']))
           || isValidStrayVerificationUpdate()
           || isValidStrayDispatchUpdate()
         );

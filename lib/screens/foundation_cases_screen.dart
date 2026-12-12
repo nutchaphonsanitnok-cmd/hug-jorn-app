@@ -22,6 +22,7 @@ class FoundationCasesScreen extends StatefulWidget {
 class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
   final _store = AppStore.instance;
   int _tab = 0; // 0=รอช่วยเหลือ, 1=กำลังช่วยเหลือ, 2=ช่วยเหลือแล้ว, 3=เคสแดงทั้งหมด
+  bool _isGrid = false; // false = List, true = รูปใหญ่
 
   Future<void> _updateStatusWithNote(
     BuildContext context,
@@ -93,6 +94,17 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('เคสเร่งด่วน (สีแดง) ถึงมูลนิธิ'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: ViewModeTogglePill(
+                isGrid: _isGrid,
+                onChanged: (v) => setState(() => _isGrid = v),
+              ),
+            ),
+          ),
+        ],
       ),
       body: ListenableBuilder(
         listenable: _store,
@@ -200,6 +212,7 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: _FoundationCaseCard(
                     report: r,
+                    largePhoto: _isGrid,
                     onTakeCase: () => _updateStatusWithNote(
                       context,
                       r,
@@ -275,11 +288,36 @@ class _FoundationCaseCard extends StatelessWidget {
     required this.report,
     required this.onTakeCase,
     required this.onMarkHelped,
+    this.largePhoto = false,
   });
 
   final StrayReport report;
   final VoidCallback onTakeCase;
   final VoidCallback onMarkHelped;
+  final bool largePhoto;
+
+  void _openGallery(BuildContext context, String dist) {
+    showFullScreenGallery(
+      context,
+      bytesList: report.allImages,
+      imageUrls: report.allImageUrls,
+      title: report.title,
+      subtitle:
+          'ห่าง $dist · แจ้งเมื่อ ${timeAgo(report.reportedAt)} · ยืนยัน ${report.confirmCount} ครั้ง',
+      badges: [
+        report.type.label,
+        report.status.label,
+        report.caseStatusLabel,
+        if (report.assignedFoundationName.isNotEmpty)
+          report.assignedFoundationName,
+      ],
+      description: [
+        if (report.symptoms.isNotEmpty) 'อาการ: ${report.symptoms}',
+        if (report.reportedByName.isNotEmpty) 'ผู้แจ้ง: ${report.reportedByName}',
+        if (report.caseNote.isNotEmpty) 'บันทึก: ${report.caseNote}',
+      ].join(' · '),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -290,59 +328,137 @@ class _FoundationCaseCard extends StatelessWidget {
     final canChatReporter = me != null &&
         report.reportedByUid.isNotEmpty &&
         report.reportedByUid != me.id;
+    final photoCount = report.allImages.isNotEmpty
+        ? report.allImages.length
+        : report.allImageUrls.length;
 
     return AppCard(
       padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              PhotoBox(
-                bytes: report.image,
-                imageUrl: report.imageUrl,
-                width: 60,
-                height: 60,
-                radius: 12,
+          if (largePhoto) ...[
+            MultiPhotoCarousel(
+              bytesList: report.allImages,
+              imageUrls: report.allImageUrls,
+              height: 190,
+              radius: 14,
+              title: report.title,
+              subtitle:
+                  'ห่าง $dist · แจ้งเมื่อ ${timeAgo(report.reportedAt)} · ยืนยัน ${report.confirmCount} ครั้ง',
+              badges: [
+                report.type.label,
+                report.status.label,
+                report.caseStatusLabel,
+              ],
+              description: report.symptoms.isNotEmpty
+                  ? 'อาการ: ${report.symptoms}'
+                  : '',
+            ),
+            const SizedBox(height: 10),
+            Text(
+              report.title,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 15.5,
+                color: AppColors.brown,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      report.title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                        color: AppColors.brown,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        TagChip(
-                          report.status.label,
-                          color: severityColor.withValues(alpha: 0.24),
-                        ),
-                        TagChip(
-                          report.caseStatusLabel,
-                          color: switch (report.caseStatus) {
-                            'helped' => const Color(0xFFDCF5E3),
-                            'in_progress' => const Color(0xFFFFF3C4),
-                            _ => const Color(0xFFE8F0FE),
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                TagChip(
+                  report.status.label,
+                  color: severityColor.withValues(alpha: 0.24),
                 ),
-              ),
-            ],
-          ),
+                TagChip(
+                  report.caseStatusLabel,
+                  color: switch (report.caseStatus) {
+                    'helped' => const Color(0xFFDCF5E3),
+                    'in_progress' => const Color(0xFFFFF3C4),
+                    _ => const Color(0xFFE8F0FE),
+                  },
+                ),
+              ],
+            ),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                GestureDetector(
+                  onTap: photoCount > 0 ? () => _openGallery(context, dist) : null,
+                  child: Stack(
+                    children: [
+                      PhotoBox(
+                        bytes: report.primaryImage,
+                        imageUrl: report.primaryImageUrl,
+                        width: 64,
+                        height: 64,
+                        radius: 12,
+                      ),
+                      if (photoCount > 1)
+                        Positioned(
+                          right: 3,
+                          bottom: 3,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '$photoCount',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        report.title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          color: AppColors.brown,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          TagChip(
+                            report.status.label,
+                            color: severityColor.withValues(alpha: 0.24),
+                          ),
+                          TagChip(
+                            report.caseStatusLabel,
+                            color: switch (report.caseStatus) {
+                              'helped' => const Color(0xFFDCF5E3),
+                              'in_progress' => const Color(0xFFFFF3C4),
+                              _ => const Color(0xFFE8F0FE),
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           const SizedBox(height: 8),
           if (report.assignedFoundationName.isNotEmpty)
             Padding(

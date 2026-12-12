@@ -164,7 +164,9 @@ class StrayReport {
     this.handledByName = '',
     this.caseNote = '',
     this.image,
+    this.images = const [],
     this.imageUrl,
+    this.imageUrls = const [],
     this.reportedByUid = '',
     this.reportedByName = '',
     this.isSample = false,
@@ -199,10 +201,30 @@ class StrayReport {
   final String caseNote;
 
   final Uint8List? image;
+  final List<Uint8List> images;
   final String? imageUrl;
+  final List<String> imageUrls;
   final String reportedByUid;
   final String reportedByName;
   final bool isSample;
+
+  Uint8List? get primaryImage =>
+      image ?? (images.isNotEmpty ? images.first : null);
+
+  String? get primaryImageUrl =>
+      imageUrl ?? (imageUrls.isNotEmpty ? imageUrls.first : null);
+
+  List<Uint8List> get allImages {
+    if (images.isNotEmpty) return images;
+    if (image != null) return [image!];
+    return const [];
+  }
+
+  List<String> get allImageUrls {
+    if (imageUrls.isNotEmpty) return imageUrls;
+    if (imageUrl != null && imageUrl!.isNotEmpty) return [imageUrl!];
+    return const [];
+  }
 
   String get title => 'พบ${type.label}$description';
 
@@ -234,13 +256,19 @@ class StrayReport {
         'handledByUid': handledByUid,
         'handledByName': handledByName,
         'caseNote': caseNote,
-        'imageUrl': imageUrl,
+        'imageUrl': primaryImageUrl,
+        'imageUrls': allImageUrls,
         'reportedByUid': reportedByUid,
         'reportedByName': reportedByName,
         'isSample': isSample,
       };
 
   factory StrayReport.fromMap(String id, Map<String, dynamic> map) {
+    final rawUrls = map['imageUrls'];
+    final urls = rawUrls is List
+        ? [for (final u in rawUrls) if (u is String && u.isNotEmpty) u]
+        : <String>[];
+    final singleUrl = map['imageUrl'] as String?;
     return StrayReport(
       id: id,
       type: AnimalTypeLabel.fromName(map['type'] as String?),
@@ -263,7 +291,10 @@ class StrayReport {
       handledByUid: (map['handledByUid'] as String?) ?? '',
       handledByName: (map['handledByName'] as String?) ?? '',
       caseNote: (map['caseNote'] as String?) ?? '',
-      imageUrl: map['imageUrl'] as String?,
+      imageUrl: singleUrl ?? (urls.isNotEmpty ? urls.first : null),
+      imageUrls: urls.isNotEmpty
+          ? urls
+          : (singleUrl != null && singleUrl.isNotEmpty ? [singleUrl] : const []),
       reportedByUid: (map['reportedByUid'] as String?) ?? '',
       reportedByName: (map['reportedByName'] as String?) ?? '',
       isSample: (map['isSample'] as bool?) ?? false,
@@ -446,7 +477,9 @@ class AdoptionPet {
     this.tailType = '',
     this.distinctiveMark = '',
     this.image,
+    this.images = const [],
     this.imageUrl,
+    this.imageUrls = const [],
     this.createdByUid = '',
     this.status = 'available',
     DateTime? createdAt,
@@ -475,10 +508,30 @@ class AdoptionPet {
   final String distinctiveMark;
 
   final Uint8List? image;
+  final List<Uint8List> images;
   final String? imageUrl;
+  final List<String> imageUrls;
   final String createdByUid;
   final String status; // 'available' | 'adopted'
   final DateTime createdAt;
+
+  Uint8List? get primaryImage =>
+      image ?? (images.isNotEmpty ? images.first : null);
+
+  String? get primaryImageUrl =>
+      imageUrl ?? (imageUrls.isNotEmpty ? imageUrls.first : null);
+
+  List<Uint8List> get allImages {
+    if (images.isNotEmpty) return images;
+    if (image != null) return [image!];
+    return const [];
+  }
+
+  List<String> get allImageUrls {
+    if (imageUrls.isNotEmpty) return imageUrls;
+    if (imageUrl != null && imageUrl!.isNotEmpty) return [imageUrl!];
+    return const [];
+  }
 
   Map<String, dynamic> toMap() => {
         'name': name,
@@ -499,13 +552,19 @@ class AdoptionPet {
         'earType': earType,
         'tailType': tailType,
         'distinctiveMark': distinctiveMark,
-        'imageUrl': imageUrl,
+        'imageUrl': primaryImageUrl,
+        'imageUrls': allImageUrls,
         'createdByUid': createdByUid,
         'status': status,
         'createdAt': Timestamp.fromDate(createdAt),
       };
 
   factory AdoptionPet.fromMap(String id, Map<String, dynamic> map) {
+    final rawUrls = map['imageUrls'];
+    final urls = rawUrls is List
+        ? [for (final u in rawUrls) if (u is String && u.isNotEmpty) u]
+        : <String>[];
+    final singleUrl = map['imageUrl'] as String?;
     return AdoptionPet(
       id: id,
       name: (map['name'] as String?) ?? '',
@@ -526,7 +585,10 @@ class AdoptionPet {
       earType: (map['earType'] as String?) ?? '',
       tailType: (map['tailType'] as String?) ?? '',
       distinctiveMark: (map['distinctiveMark'] as String?) ?? '',
-      imageUrl: map['imageUrl'] as String?,
+      imageUrl: singleUrl ?? (urls.isNotEmpty ? urls.first : null),
+      imageUrls: urls.isNotEmpty
+          ? urls
+          : (singleUrl != null && singleUrl.isNotEmpty ? [singleUrl] : const []),
       createdByUid: (map['createdByUid'] as String?) ?? '',
       status: (map['status'] as String?) ?? 'available',
       createdAt: _parseDateTime(map['createdAt']),
@@ -832,7 +894,9 @@ class UserPet {
     this.ownerUid = '',
     this.ownerName = '',
     this.image,
+    this.images = const [],
     this.imageUrl,
+    this.imageUrls = const [],
     DateTime? createdAt,
     DateTime? updatedAt,
   })  : createdAt = createdAt ?? DateTime.now(),
@@ -857,9 +921,29 @@ class UserPet {
   final String ownerUid;
   final String ownerName;
   final Uint8List? image;
+  final List<Uint8List> images;
   final String? imageUrl;
+  final List<String> imageUrls;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  Uint8List? get primaryImage =>
+      image ?? (images.isNotEmpty ? images.first : null);
+
+  String? get primaryImageUrl =>
+      imageUrl ?? (imageUrls.isNotEmpty ? imageUrls.first : null);
+
+  List<Uint8List> get allImages {
+    if (images.isNotEmpty) return images;
+    if (image != null) return [image!];
+    return const [];
+  }
+
+  List<String> get allImageUrls {
+    if (imageUrls.isNotEmpty) return imageUrls;
+    if (imageUrl != null && imageUrl!.isNotEmpty) return [imageUrl!];
+    return const [];
+  }
 
   UserPet copyWith({
     String? name,
@@ -878,7 +962,9 @@ class UserPet {
     String? physicalFeatures,
     String? ownerName,
     Uint8List? image,
+    List<Uint8List>? images,
     String? imageUrl,
+    List<String>? imageUrls,
     DateTime? updatedAt,
   }) =>
       UserPet(
@@ -901,7 +987,9 @@ class UserPet {
         ownerUid: ownerUid,
         ownerName: ownerName ?? this.ownerName,
         image: image ?? this.image,
+        images: images ?? this.images,
         imageUrl: imageUrl ?? this.imageUrl,
+        imageUrls: imageUrls ?? this.imageUrls,
         createdAt: createdAt,
         updatedAt: updatedAt ?? DateTime.now(),
       );
@@ -924,13 +1012,19 @@ class UserPet {
         'physicalFeatures': physicalFeatures,
         'ownerUid': ownerUid,
         'ownerName': ownerName,
-        'imageUrl': imageUrl,
+        'imageUrl': primaryImageUrl,
+        'imageUrls': allImageUrls,
         'createdAt': Timestamp.fromDate(createdAt),
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
   factory UserPet.fromMap(String id, Map<String, dynamic> map) {
     final created = _parseDateTime(map['createdAt']);
+    final rawUrls = map['imageUrls'];
+    final urls = rawUrls is List
+        ? [for (final u in rawUrls) if (u is String && u.isNotEmpty) u]
+        : <String>[];
+    final singleUrl = map['imageUrl'] as String?;
     return UserPet(
       id: id,
       petCode: (map['petCode'] as String?) ?? '',
@@ -950,7 +1044,10 @@ class UserPet {
       physicalFeatures: (map['physicalFeatures'] as String?) ?? '',
       ownerUid: (map['ownerUid'] as String?) ?? '',
       ownerName: (map['ownerName'] as String?) ?? '',
-      imageUrl: map['imageUrl'] as String?,
+      imageUrl: singleUrl ?? (urls.isNotEmpty ? urls.first : null),
+      imageUrls: urls.isNotEmpty
+          ? urls
+          : (singleUrl != null && singleUrl.isNotEmpty ? [singleUrl] : const []),
       createdAt: created,
       updatedAt: _parseNullableDateTime(map['updatedAt']) ?? created,
     );

@@ -22,8 +22,6 @@ class LostPetDetailScreen extends StatefulWidget {
 }
 
 class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
-  int _photoIndex = 0;
-
   LostPet get pet => widget.pet;
 
   String _formatAge(String raw) {
@@ -92,15 +90,12 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
 
         final bytePhotos = current.allImages;
         final urlPhotos = current.allImageUrls;
-        final photoCount =
-            bytePhotos.isNotEmpty ? bytePhotos.length : urlPhotos.length;
 
         return _buildScaffold(
           context,
           current: current,
           bytePhotos: bytePhotos,
           urlPhotos: urlPhotos,
-          photoCount: photoCount,
           canUpdateStatus: canUpdateStatus,
           canChatOwner: canChatOwner,
         );
@@ -113,7 +108,6 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
     required LostPet current,
     required List<Uint8List> bytePhotos,
     required List<String> urlPhotos,
-    required int photoCount,
     required bool canUpdateStatus,
     required bool canChatOwner,
   }) {
@@ -200,81 +194,27 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Photo Box (รองรับสไลด์หลายรูป)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 220,
-                        child: photoCount > 0
-                            ? Stack(
-                                children: [
-                                  PageView.builder(
-                                    itemCount: photoCount,
-                                    onPageChanged: (i) =>
-                                        setState(() => _photoIndex = i),
-                                    itemBuilder: (_, i) => PhotoBox(
-                                      bytes: i < bytePhotos.length
-                                          ? bytePhotos[i]
-                                          : null,
-                                      imageUrl: bytePhotos.isEmpty &&
-                                              i < urlPhotos.length
-                                          ? urlPhotos[i]
-                                          : null,
-                                      width: double.infinity,
-                                      height: 220,
-                                      radius: 0,
-                                    ),
-                                  ),
-                                  if (photoCount > 1)
-                                    Positioned(
-                                      right: 10,
-                                      bottom: 10,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 10, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black54,
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                        child: Text(
-                                          '${_photoIndex + 1}/$photoCount',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              )
-                            : Container(
-                                color: const Color(0xFFE9E1D3),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.photo_outlined,
-                                      size: 48,
-                                      color: AppColors.muted
-                                          .withValues(alpha: 0.5),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      'รูปภาพสัตว์',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        color: AppColors.muted
-                                            .withValues(alpha: 0.8),
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                      ),
+                    // Photo Box (รองรับสไลด์หลายรูป + แตะดูเต็มจอพร้อมรายละเอียด)
+                    MultiPhotoCarousel(
+                      bytesList: bytePhotos,
+                      imageUrls: urlPhotos,
+                      height: 230,
+                      radius: 16,
+                      title: current.name,
+                      subtitle:
+                          '${current.type.label} · ${current.breed} · หายเมื่อ ${thaiDate(current.lostAt)}',
+                      badges: [
+                        current.statusLabel,
+                        if (current.animalId.isNotEmpty)
+                          'ID: ${current.animalId}',
+                        if (current.coatColor.isNotEmpty)
+                          'สี${current.coatColor}',
+                        if (current.bodySize.isNotEmpty)
+                          'ขนาด${current.bodySize}',
+                      ],
+                      description:
+                          'พบล่าสุด: ${current.lastSeenPlace} · ติดต่อ: ${current.contact}'
+                          '${current.distinctiveMark.isNotEmpty ? ' · ตำหนิ: ${current.distinctiveMark}' : ''}',
                     ),
                     const SizedBox(height: 16),
 

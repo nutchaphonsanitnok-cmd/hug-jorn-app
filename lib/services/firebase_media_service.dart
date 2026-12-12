@@ -20,9 +20,10 @@ class FirebaseMediaService {
     required Uint8List bytes,
     required String storagePath,
     String contentType = 'image/jpeg',
+    int maxFallbackBytes = 140 * 1024,
   }) async {
     if (_storageUnavailable) {
-      return await _compressToDataUri(bytes);
+      return await _compressToDataUri(bytes, maxFallbackBytes);
     }
     try {
       final ref = _storage.ref().child(storagePath);
@@ -37,20 +38,22 @@ class FirebaseMediaService {
       debugPrint(
         'Firebase Storage unavailable ($e) — using compressed data URI fallback for $storagePath',
       );
-      return await _compressToDataUri(bytes);
+      return await _compressToDataUri(bytes, maxFallbackBytes);
     }
   }
 
-  /// อัปโหลดหลายรูปภาพพร้อมกัน (เช่น ประกาศสัตว์หายสูงสุด 5 รูป)
+  /// อัปโหลดหลายรูปภาพพร้อมกัน (รองรับสูงสุด 5 รูป และควบคุมขนาดให้ไม่เกินขีดจำกัด Firestore)
   static Future<List<String>> uploadMultipleImages({
     required List<Uint8List> images,
     required String folderPath,
   }) async {
     final urls = <String>[];
+    final maxPerImageBytes = images.length > 1 ? 85 * 1024 : 140 * 1024;
     for (var i = 0; i < images.length; i++) {
       final url = await uploadImage(
         bytes: images[i],
         storagePath: '$folderPath/$i.jpg',
+        maxFallbackBytes: maxPerImageBytes,
       );
       urls.add(url);
     }
@@ -67,14 +70,22 @@ class FirebaseMediaService {
     }
   }
 
-  static Future<String> _compressToDataUri(Uint8List bytes) async {
-    final compressed = await compute(_resizeAndEncodeJpeg, bytes);
+  static Future<String> _compressToDataUri(
+    Uint8List bytes,
+    int maxBytes,
+  ) async {
+    final compressed = await compute(
+      _resizeAndEncodeJpeg,
+      (bytes: bytes, maxBytes: maxBytes),
+    );
     return 'data:image/jpeg;base64,${base64Encode(compressed)}';
   }
 
-  static Uint8List _resizeAndEncodeJpeg(Uint8List bytes) {
-    final decoded = img.decodeImage(bytes);
-    if (decoded == null) return bytes;
+  static Uint8List _resizeAndEncodeJpeg(
+    ({Uint8List bytes, int maxBytes}) args,
+  ) {
+    final decoded = img.decodeImage(args.bytes);
+    if (decoded == null) return args.bytes;
 
     // ย่อขนาดไม่เกิน 640px เพื่อควบคุมขนาดเอกสาร Firestore ให้เล็กและโหลดเร็ว
     final resized = decoded.width > 640 || decoded.height > 640
@@ -87,8 +98,8 @@ class FirebaseMediaService {
 
     var quality = 70;
     var encoded = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
-    while (encoded.length > 140 * 1024 && quality > 30) {
-      quality -= 15;
+    while (encoded.length > args.maxBytes && quality > 24) {
+      quality -= 12;
       encoded = Uint8List.fromList(img.encodeJpg(resized, quality: quality));
     }
     return encoded;

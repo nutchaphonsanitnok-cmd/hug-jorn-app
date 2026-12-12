@@ -28,7 +28,7 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   String _coatColor = '';
   bool _vaccinated = false;
   bool _sterilized = false;
-  Uint8List? _image;
+  List<Uint8List> _images = [];
   String? _foundationId;
   bool _saving = false;
 
@@ -53,7 +53,7 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   Future<void> _save() async {
     final valid = _formKey.currentState!.validate();
     final errors = <String>[
-      if (_image == null) 'อัปโหลดรูปภาพ',
+      if (_images.isEmpty) 'อัปโหลดรูปภาพอย่างน้อย 1 รูป',
       if (_sex == null) 'เลือกเพศ',
       if (_foundationId == null) 'เลือกมูลนิธิ',
     ];
@@ -79,7 +79,8 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
       health: _health.text.trim(),
       foundationId: f.id,
       location: f.location,
-      image: _image,
+      image: _images.first,
+      images: List<Uint8List>.unmodifiable(_images),
     ));
     if (!mounted) return;
     setState(() => _saving = false);
@@ -127,10 +128,11 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
                         ),
                     ],
                   ),
-                  const FieldLabel('รูปภาพ *'),
-                  ImagePickBox(
-                    bytes: _image,
-                    onPicked: (b) => setState(() => _image = b),
+                  const FieldLabel('รูปภาพสัตว์ * (เพิ่มได้สูงสุด 5 รูป)'),
+                  MultiImagePickBox(
+                    images: _images,
+                    label: 'ถ่ายรูป / อัปโหลดรูปภาพสัตว์หาบ้าน (ได้สูงสุด 5 รูป)',
+                    onChanged: (list) => setState(() => _images = list),
                   ),
                   const FieldLabel('ชื่อสัตว์ *'),
                   TextFormField(controller: _name, validator: _required),

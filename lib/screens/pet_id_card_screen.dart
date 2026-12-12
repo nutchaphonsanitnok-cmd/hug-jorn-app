@@ -128,46 +128,48 @@ class PetIdCardScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          MultiPhotoCarousel(
+                            bytesList: pet.allImages,
+                            imageUrls: pet.allImageUrls,
+                            height: 200,
+                            radius: 16,
+                            title: pet.name,
+                            subtitle:
+                                'Animal ID: ${pet.petCode} · ${pet.type.label} (${pet.breed})',
+                            badges: [
+                              if (pet.sex.isNotEmpty) 'เพศ${pet.sex}',
+                              if (pet.bodySize.isNotEmpty) 'ขนาด${pet.bodySize}',
+                              if (pet.coatColor.isNotEmpty) 'สี${pet.coatColor}',
+                            ],
+                            description: [
+                              if (pet.distinctiveMark.isNotEmpty)
+                                'ตำหนิ: ${pet.distinctiveMark}',
+                              'ไมโครชิป: ${pet.microchipNo}',
+                              if (pet.physicalFeatures.isNotEmpty)
+                                pet.physicalFeatures,
+                            ].join(' · '),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            pet.name,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.brown,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
                             children: [
-                              PhotoBox(
-                                bytes: pet.image,
-                                imageUrl: pet.imageUrl,
-                                width: 92,
-                                height: 92,
-                                radius: 16,
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      pet.name,
-                                      style: const TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.brown,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 6,
-                                      children: [
-                                        TagChip(pet.type.label),
-                                        if (pet.sex.isNotEmpty)
-                                          TagChip('เพศ${pet.sex}',
-                                              color: AppColors.yellow),
-                                        if (pet.bodySize.isNotEmpty)
-                                          TagChip('ขนาด${pet.bodySize}',
-                                              color: const Color(0xFFD6E8ED)),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              TagChip(pet.type.label),
+                              if (pet.sex.isNotEmpty)
+                                TagChip('เพศ${pet.sex}',
+                                    color: AppColors.yellow),
+                              if (pet.bodySize.isNotEmpty)
+                                TagChip('ขนาด${pet.bodySize}',
+                                    color: const Color(0xFFD6E8ED)),
                             ],
                           ),
                           const Divider(height: 26, color: AppColors.border),
@@ -361,7 +363,10 @@ class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
   late String _furLength = widget.existing?.furLength ?? '';
   late String _earType = widget.existing?.earType ?? '';
   late String _tailType = widget.existing?.tailType ?? '';
-  Uint8List? _imageBytes;
+  List<Uint8List> _newImages = [];
+  late List<String> _existingUrls = [
+    ...?widget.existing?.allImageUrls,
+  ];
   bool _saving = false;
 
   bool get _isEdit => widget.existing != null;
@@ -415,7 +420,10 @@ class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
           microchipNo:
               _chipCtrl.text.trim().isEmpty ? 'ไม่มี' : _chipCtrl.text.trim(),
           physicalFeatures: _featureCtrl.text.trim(),
-          image: _imageBytes,
+          image: _newImages.isNotEmpty ? _newImages.first : null,
+          images: List<Uint8List>.unmodifiable(_newImages),
+          imageUrl: _existingUrls.isNotEmpty ? _existingUrls.first : '',
+          imageUrls: List<String>.unmodifiable(_existingUrls),
         ),
       );
     } else {
@@ -439,7 +447,8 @@ class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
           microchipNo:
               _chipCtrl.text.trim().isEmpty ? 'ไม่มี' : _chipCtrl.text.trim(),
           physicalFeatures: _featureCtrl.text.trim(),
-          image: _imageBytes,
+          image: _newImages.isNotEmpty ? _newImages.first : null,
+          images: List<Uint8List>.unmodifiable(_newImages),
         ),
       );
     }
@@ -522,14 +531,18 @@ class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
               Expanded(
                 child: ListView(
                   children: [
-                    const FieldLabel('รูปภาพสัตว์เลี้ยง'),
-                    ImagePickBox(
-                      bytes: _imageBytes,
-                      height: 120,
+                    const FieldLabel('รูปภาพสัตว์เลี้ยง (เพิ่มได้สูงสุด 5 รูป)'),
+                    MultiImagePickBox(
+                      images: _newImages,
+                      existingUrls: _existingUrls,
+                      onChanged: (list) => setState(() => _newImages = list),
+                      onRemoveExistingUrl: (idx) => setState(() {
+                        final copy = [..._existingUrls]..removeAt(idx);
+                        _existingUrls = copy;
+                      }),
                       label: _isEdit
-                          ? 'แตะเพื่อเปลี่ยนรูปภาพสัตว์เลี้ยง'
-                          : 'ถ่ายรูป / อัปโหลดรูปสัตว์เลี้ยง',
-                      onPicked: (b) => setState(() => _imageBytes = b),
+                          ? 'เพิ่มหรือเปลี่ยนรูปภาพสัตว์เลี้ยง (สูงสุด 5 รูป)'
+                          : 'ถ่ายรูป / อัปโหลดรูปสัตว์เลี้ยง (ได้สูงสุด 5 รูป)',
                     ),
                     const FieldLabel('ประเภทสัตว์ *'),
                     Wrap(

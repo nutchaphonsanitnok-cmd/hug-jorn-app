@@ -356,6 +356,9 @@ class _UserPetMockupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final photoCount = pet.allImages.isNotEmpty
+        ? pet.allImages.length
+        : pet.allImageUrls.length;
     return AppCard(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -363,12 +366,59 @@ class _UserPetMockupCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              PhotoBox(
-                bytes: pet.image,
-                imageUrl: pet.imageUrl,
-                width: 56,
-                height: 56,
-                radius: 12,
+              GestureDetector(
+                onTap: photoCount > 0
+                    ? () => showFullScreenGallery(
+                          context,
+                          bytesList: pet.allImages,
+                          imageUrls: pet.allImageUrls,
+                          title: pet.name,
+                          subtitle:
+                              'Animal ID: ${pet.petCode} · ${pet.type.label} (${pet.breed})',
+                          badges: [
+                            if (pet.sex.isNotEmpty) 'เพศ${pet.sex}',
+                            if (pet.coatColor.isNotEmpty) 'สี${pet.coatColor}',
+                            if (pet.bodySize.isNotEmpty) 'ขนาด${pet.bodySize}',
+                          ],
+                          description: [
+                            if (pet.distinctiveMark.isNotEmpty)
+                              'ตำหนิ: ${pet.distinctiveMark}',
+                            'ไมโครชิป: ${pet.microchipNo}',
+                          ].join(' · '),
+                        )
+                    : null,
+                child: Stack(
+                  children: [
+                    PhotoBox(
+                      bytes: pet.primaryImage,
+                      imageUrl: pet.primaryImageUrl,
+                      width: 58,
+                      height: 58,
+                      radius: 12,
+                    ),
+                    if (photoCount > 1)
+                      Positioned(
+                        right: 3,
+                        bottom: 3,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '$photoCount',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(

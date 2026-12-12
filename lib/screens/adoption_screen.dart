@@ -21,6 +21,7 @@ class AdoptionScreen extends StatefulWidget {
 class _AdoptionScreenState extends State<AdoptionScreen> {
   final _store = AppStore.instance;
   AnimalType? _quickType; // null = ทั้งหมด
+  bool _isGrid = true; // true = รูปใหญ่ (Grid), false = รายการ (List)
   AttributeFilter _advancedFilter = const AttributeFilter();
 
   void _openFacetedFilterSheet() {
@@ -195,6 +196,11 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                     child: ScreenHeader(
                         title: 'หาบ้าน', subtitle: 'สัตว์ที่รอครอบครัวใหม่'),
                   ),
+                  ViewModeTogglePill(
+                    isGrid: _isGrid,
+                    onChanged: (v) => setState(() => _isGrid = v),
+                  ),
+                  const SizedBox(width: 6),
                   Badge(
                     isLabelVisible: _advancedFilter.activeFilterCount > 0,
                     label: Text('${_advancedFilter.activeFilterCount}'),
@@ -243,12 +249,19 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                 const Padding(
                   padding: EdgeInsets.all(32),
                   child: Center(child: Text('ไม่พบประกาศหาบ้านตามเงื่อนไข')),
-                ),
-              for (final p in pets)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _AdoptionCard(pet: p),
-                ),
+                )
+              else if (_isGrid)
+                for (final p in pets)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _AdoptionCard(pet: p, isList: false),
+                  )
+              else
+                for (final p in pets)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _AdoptionCard(pet: p, isList: true),
+                  ),
             ],
           );
         },
@@ -269,21 +282,174 @@ List<Widget> _tags(AdoptionPet p) => [
     ];
 
 class _AdoptionCard extends StatelessWidget {
-  const _AdoptionCard({required this.pet});
+  const _AdoptionCard({required this.pet, this.isList = false});
   final AdoptionPet pet;
+  final bool isList;
+
+  void _openGallery(BuildContext context) {
+    final f = AppStore.instance.foundationById(pet.foundationId);
+    showFullScreenGallery(
+      context,
+      bytesList: pet.allImages,
+      imageUrls: pet.allImageUrls,
+      title: pet.name,
+      subtitle:
+          '${pet.type.label} · ${pet.breed} · ห่าง ${distanceText(pet.location)}',
+      badges: [
+        pet.age,
+        'เพศ${pet.sex}',
+        if (pet.coatColor.isNotEmpty) 'สี${pet.coatColor}',
+        if (pet.vaccinated) 'ฉีดวัคซีนแล้ว',
+        if (pet.sterilized) 'ทำหมันแล้ว',
+      ],
+      description:
+          'สุขภาพ: ${pet.health}${f != null ? ' · ดูแลโดย ${f.name}' : ''}',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final photoCount = pet.allImages.isNotEmpty
+        ? pet.allImages.length
+        : pet.allImageUrls.length;
+
+    if (isList) {
+      return AppCard(
+        onTap: () => _showDetail(context),
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          children: [
+            GestureDetector(
+              onTap: photoCount > 0 ? () => _openGallery(context) : null,
+              child: Stack(
+                children: [
+                  PhotoBox(
+                    bytes: pet.primaryImage,
+                    imageUrl: pet.primaryImageUrl,
+                    width: 72,
+                    height: 72,
+                    radius: 12,
+                  ),
+                  if (photoCount > 1)
+                    Positioned(
+                      right: 4,
+                      bottom: 4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '$photoCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          pet.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      Text(
+                        distanceText(pet.location),
+                        style: const TextStyle(
+                          color: AppColors.berry,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '${pet.type.label} · ${pet.breed} · ${pet.age}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(fontSize: 12, color: AppColors.muted),
+                  ),
+                  const SizedBox(height: 5),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: _tags(pet).take(3).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return AppCard(
       onTap: () => _showDetail(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PhotoBox(
-              bytes: pet.image,
-              imageUrl: pet.imageUrl,
-              height: 150,
-              width: double.infinity),
+          Stack(
+            children: [
+              GestureDetector(
+                onTap: photoCount > 0 ? () => _openGallery(context) : null,
+                child: PhotoBox(
+                    bytes: pet.primaryImage,
+                    imageUrl: pet.primaryImageUrl,
+                    height: 180,
+                    width: double.infinity),
+              ),
+              if (photoCount > 0)
+                Positioned(
+                  right: 8,
+                  bottom: 8,
+                  child: GestureDetector(
+                    onTap: () => _openGallery(context),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.fullscreen,
+                              color: Colors.white, size: 14),
+                          const SizedBox(width: 4),
+                          Text(
+                            photoCount > 1 ? '$photoCount รูป · ดูเต็มจอ' : 'ดูเต็มจอ',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -325,12 +491,24 @@ class _AdoptionCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                PhotoBox(
-                    bytes: pet.image,
-                    imageUrl: pet.imageUrl,
-                    height: 200,
-                    width: double.infinity,
-                    radius: 16),
+                MultiPhotoCarousel(
+                  bytesList: pet.allImages,
+                  imageUrls: pet.allImageUrls,
+                  height: 210,
+                  radius: 16,
+                  title: pet.name,
+                  subtitle:
+                      '${pet.type.label} · ${pet.breed} · ห่าง ${distanceText(pet.location)}',
+                  badges: [
+                    pet.age,
+                    'เพศ${pet.sex}',
+                    if (pet.coatColor.isNotEmpty) 'สี${pet.coatColor}',
+                    if (pet.vaccinated) 'ฉีดวัคซีนแล้ว',
+                    if (pet.sterilized) 'ทำหมันแล้ว',
+                  ],
+                  description:
+                      'ข้อมูลสุขภาพ: ${pet.health}${f != null ? ' · ดูแลโดย ${f.name}' : ''}',
+                ),
                 const SizedBox(height: 14),
                 Text(pet.name,
                     style: const TextStyle(

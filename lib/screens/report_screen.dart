@@ -99,7 +99,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
   String _coatColor = '';
   String _pattern = '';
   StrayStatus? _status;
-  Uint8List? _image;
+  List<Uint8List> _images = [];
   bool _saving = false;
 
   @override
@@ -131,7 +131,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
       _coatColor = '';
       _pattern = '';
       _status = null;
-      _image = null;
+      _images = [];
       _desc.clear();
       _symptoms.clear();
     });
@@ -141,7 +141,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
     // ตรวจสอบความครบถ้วนของข้อมูล (Form Validation ตามหัวข้อ 3.4.1)
     final errors = <String>[
       if (!_pinConfirmed) 'ยืนยันตำแหน่งบนแผนที่',
-      if (_image == null) 'อัปโหลดรูปภาพ',
+      if (_images.isEmpty) 'อัปโหลดรูปภาพอย่างน้อย 1 รูป',
       if (_desc.text.trim().isEmpty) 'ระบุลักษณะของสัตว์',
       if (_status == null) 'เลือกสถานะ/ระดับความรุนแรง',
     ];
@@ -173,7 +173,8 @@ class _StrayReportFormState extends State<StrayReportForm> {
       reportedAt: DateTime.now(),
       assignedFoundationId: nearestFoundation?.id ?? '',
       assignedFoundationName: nearestFoundation?.name ?? '',
-      image: _image,
+      image: _images.first,
+      images: List<Uint8List>.unmodifiable(_images),
     ));
     if (!mounted) return;
     setState(() => _saving = false);
@@ -312,11 +313,11 @@ class _StrayReportFormState extends State<StrayReportForm> {
           'พิกัด ${_pin.latitude.toStringAsFixed(5)}, ${_pin.longitude.toStringAsFixed(5)}',
           style: const TextStyle(fontSize: 12, color: AppColors.muted),
         ),
-        const FieldLabel('2. รูปภาพสัตว์จรจัด *'),
-        ImagePickBox(
-          bytes: _image,
-          label: 'ถ่ายรูป / อัปโหลดรูปภาพ',
-          onPicked: (b) => setState(() => _image = b),
+        const FieldLabel('2. รูปภาพสัตว์จรจัด * (เพิ่มได้สูงสุด 5 รูป)'),
+        MultiImagePickBox(
+          images: _images,
+          label: 'ถ่ายรูป / อัปโหลดรูปภาพสัตว์ (ได้สูงสุด 5 รูป)',
+          onChanged: (list) => setState(() => _images = list),
         ),
         const FieldLabel('ประเภท'),
         Wrap(
@@ -426,7 +427,7 @@ class _LostPetFormState extends State<LostPetForm> {
   final _contact = TextEditingController();
   AnimalType _type = AnimalType.dog;
   DateTime _lostAt = DateTime.now();
-  Uint8List? _image;
+  List<Uint8List> _images = [];
   bool _saving = false;
 
   @override
@@ -445,7 +446,7 @@ class _LostPetFormState extends State<LostPetForm> {
     setState(() {
       _type = AnimalType.dog;
       _lostAt = DateTime.now();
-      _image = null;
+      _images = [];
     });
   }
 
@@ -461,8 +462,8 @@ class _LostPetFormState extends State<LostPetForm> {
 
   Future<void> _save() async {
     final valid = _formKey.currentState!.validate();
-    if (_image == null) {
-      showSnack(context, 'กรุณาอัปโหลดรูปภาพสัตว์');
+    if (_images.isEmpty) {
+      showSnack(context, 'กรุณาอัปโหลดรูปภาพสัตว์อย่างน้อย 1 รูป');
       return;
     }
     if (!valid) return;
@@ -478,8 +479,8 @@ class _LostPetFormState extends State<LostPetForm> {
       lostAt: _lostAt,
       lastSeenPlace: _place.text.trim(),
       contact: _contact.text.trim(),
-      image: _image,
-      images: _image != null ? [_image!] : const [],
+      image: _images.first,
+      images: List<Uint8List>.unmodifiable(_images),
     ));
     if (!mounted) return;
     setState(() => _saving = false);
@@ -503,10 +504,11 @@ class _LostPetFormState extends State<LostPetForm> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, kNavBarSpace),
         children: [
-          const FieldLabel('รูปภาพสัตว์เลี้ยง *'),
-          ImagePickBox(
-            bytes: _image,
-            onPicked: (b) => setState(() => _image = b),
+          const FieldLabel('รูปภาพสัตว์เลี้ยง * (เพิ่มได้สูงสุด 5 รูป)'),
+          MultiImagePickBox(
+            images: _images,
+            label: 'ถ่ายรูป / อัปโหลดรูปภาพสัตว์หาย (ได้สูงสุด 5 รูป)',
+            onChanged: (list) => setState(() => _images = list),
           ),
           const FieldLabel('ชื่อสัตว์เลี้ยง *'),
           TextFormField(

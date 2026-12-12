@@ -1283,6 +1283,9 @@ class _StrayCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final dist = AppStore.instance.distanceTo(report.location);
     final badgeCol = pinColor(report.status);
+    final photoCount = report.allImages.isNotEmpty
+        ? report.allImages.length
+        : report.allImageUrls.length;
 
     return Material(
       color: Colors.white,
@@ -1299,12 +1302,57 @@ class _StrayCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  PhotoBox(
-                    bytes: report.image,
-                    imageUrl: report.imageUrl,
-                    width: 56,
-                    height: 56,
-                    radius: 14,
+                  GestureDetector(
+                    onTap: photoCount > 0
+                        ? () => showFullScreenGallery(
+                              context,
+                              bytesList: report.allImages,
+                              imageUrls: report.allImageUrls,
+                              title: report.title,
+                              subtitle:
+                                  'ห่าง ${formatDistance(dist)} · ${timeAgo(report.reportedAt)}',
+                              badges: [
+                                report.type.label,
+                                report.status.label,
+                                report.caseStatusLabel,
+                              ],
+                              description: report.symptoms.isNotEmpty
+                                  ? 'อาการเบื้องต้น: ${report.symptoms}'
+                                  : '',
+                            )
+                        : null,
+                    child: Stack(
+                      children: [
+                        PhotoBox(
+                          bytes: report.primaryImage,
+                          imageUrl: report.primaryImageUrl,
+                          width: 58,
+                          height: 58,
+                          radius: 14,
+                        ),
+                        if (photoCount > 1)
+                          Positioned(
+                            right: 3,
+                            bottom: 3,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '$photoCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1605,12 +1653,28 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  PhotoBox(
-                    bytes: current.image,
-                    imageUrl: current.imageUrl,
-                    height: 180,
-                    width: double.infinity,
+                  MultiPhotoCarousel(
+                    bytesList: current.allImages,
+                    imageUrls: current.allImageUrls,
+                    height: 205,
                     radius: 16,
+                    title: current.title,
+                    subtitle:
+                        'ห่าง ${formatDistance(store.distanceTo(current.location))} · แจ้งเมื่อ ${timeAgo(current.reportedAt)}',
+                    badges: [
+                      current.type.label,
+                      current.status.label,
+                      current.caseStatusLabel,
+                      if (current.coatColor.isNotEmpty) 'สี${current.coatColor}',
+                      if (current.bodySize.isNotEmpty) 'ขนาด${current.bodySize}',
+                    ],
+                    description: [
+                      if (current.symptoms.isNotEmpty)
+                        'อาการเบื้องต้น: ${current.symptoms}',
+                      if (current.status.isRedCase &&
+                          current.assignedFoundationName.isNotEmpty)
+                        'ส่งเคสไปยัง: ${current.assignedFoundationName}',
+                    ].join(' · '),
                   ),
                   const SizedBox(height: 14),
                   Text(current.title,

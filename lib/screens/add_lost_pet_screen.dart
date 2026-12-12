@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../data/app_store.dart';
 import '../models/models.dart';
@@ -41,9 +40,9 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
   String _earType = '';
   String _tailType = '';
   String _animalId = '';
-  String? _preloadedImageUrl;
+  List<String> _preloadedImageUrls = [];
   DateTime _lostAt = DateTime.now();
-  final List<Uint8List> _images = [];
+  List<Uint8List> _images = [];
   bool _saving = false;
 
   @override
@@ -70,8 +69,8 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
       _furLength = p.furLength;
       _earType = p.earType;
       _tailType = p.tailType;
-      _preloadedImageUrl = p.imageUrl;
-      if (p.image != null) _images.add(p.image!);
+      _preloadedImageUrls = [...p.allImageUrls];
+      _images = [...p.allImages];
     }
   }
 
@@ -85,52 +84,6 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
     _placeCtrl.dispose();
     _phoneCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _pickImage() async {
-    if (_images.length >= _maxImages) {
-      showSnack(context, 'อัปโหลดได้สูงสุด $_maxImages รูป');
-      return;
-    }
-
-    final picker = ImagePicker();
-    try {
-      final source = await showModalBottomSheet<ImageSource>(
-        context: context,
-        builder: (ctx) => SafeArea(
-          child: Wrap(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.camera_alt),
-                title: const Text('ถ่ายภาพด้วยกล้อง'),
-                onTap: () => Navigator.pop(ctx, ImageSource.camera),
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library),
-                title: const Text('เลือกจากคลังภาพ'),
-                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-              ),
-            ],
-          ),
-        ),
-      );
-
-      if (source == null) return;
-      final picked = await picker.pickImage(
-        source: source,
-        maxWidth: 1280,
-        imageQuality: 85,
-      );
-      if (picked != null) {
-        final bytes = await picked.readAsBytes();
-        if (!mounted) return;
-        setState(() => _images.add(bytes));
-      }
-    } catch (_) {
-      if (mounted) {
-        showSnack(context, 'ไม่สามารถเลือกรูปภาพได้');
-      }
-    }
   }
 
   Future<void> _pickLostDate() async {
@@ -174,12 +127,10 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
           _diseaseCtrl.text.trim().isEmpty ? 'ไม่มี' : _diseaseCtrl.text.trim(),
       image: _images.isNotEmpty ? _images.first : null,
       images: List<Uint8List>.unmodifiable(_images),
-      imageUrl: _images.isEmpty ? _preloadedImageUrl : null,
-      imageUrls: _images.isEmpty &&
-              _preloadedImageUrl != null &&
-              _preloadedImageUrl!.isNotEmpty
-          ? [_preloadedImageUrl!]
-          : const [],
+      imageUrl: _preloadedImageUrls.isNotEmpty
+          ? _preloadedImageUrls.first
+          : null,
+      imageUrls: List<String>.unmodifiable(_preloadedImageUrls),
       seedColor: 0x8B5A2B,
     );
 
@@ -316,7 +267,7 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                           ),
                           const Spacer(),
                           Text(
-                            '${_images.length}/$_maxImages รูป',
+                            '${_preloadedImageUrls.length + _images.length}/$_maxImages รูป',
                             style: const TextStyle(
                               fontSize: 12,
                               color: Color(0xFF8D7B68),
@@ -327,165 +278,16 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                       ),
                       const SizedBox(height: 10),
 
-                      GestureDetector(
-                        onTap: _images.isEmpty ? _pickImage : null,
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 18, horizontal: 14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFBF9F6),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: const Color(0xFFD6CBC0),
-                              width: 1.2,
-                            ),
-                          ),
-                          child: _images.isNotEmpty
-                              ? Column(
-                                  children: [
-                                    SizedBox(
-                                      height: 120,
-                                      child: ListView.separated(
-                                        scrollDirection: Axis.horizontal,
-                                        itemCount: _images.length,
-                                        separatorBuilder: (_, __) =>
-                                            const SizedBox(width: 10),
-                                        itemBuilder: (ctx, idx) => Stack(
-                                          children: [
-                                            ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                              child: Image.memory(
-                                                _images[idx],
-                                                width: 120,
-                                                height: 120,
-                                                fit: BoxFit.cover,
-                                              ),
-                                            ),
-                                            Positioned(
-                                              top: 4,
-                                              right: 4,
-                                              child: GestureDetector(
-                                                onTap: () => setState(() =>
-                                                    _images.removeAt(idx)),
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.all(4),
-                                                  decoration:
-                                                      const BoxDecoration(
-                                                    color: Colors.black54,
-                                                    shape: BoxShape.circle,
-                                                  ),
-                                                  child: const Icon(
-                                                    Icons.close,
-                                                    size: 14,
-                                                    color: Colors.white,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    if (_images.length < _maxImages) ...[
-                                      const SizedBox(height: 12),
-                                      ElevatedButton.icon(
-                                        onPressed: _pickImage,
-                                        icon: const Icon(
-                                            Icons.add_photo_alternate_outlined,
-                                            size: 18),
-                                        label: const Text('เพิ่มรูปภาพ'),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor:
-                                              const Color(0xFFD3E099),
-                                          foregroundColor:
-                                              const Color(0xFF3B4E1B),
-                                          elevation: 0,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(20),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                )
-                              : Column(
-                                  children: [
-                                    Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        Icon(
-                                          Icons.photo_outlined,
-                                          size: 52,
-                                          color: const Color(0xFF9E8E7F)
-                                              .withValues(alpha: 0.7),
-                                        ),
-                                        Positioned(
-                                          right: -4,
-                                          bottom: -2,
-                                          child: Container(
-                                            padding: const EdgeInsets.all(2),
-                                            decoration: const BoxDecoration(
-                                              color: Color(0xFFE28B9F),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(
-                                              Icons.add,
-                                              size: 14,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      'อัปโหลดรูปภาพ',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF5D4037),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    ElevatedButton.icon(
-                                      onPressed: _pickImage,
-                                      icon: const Icon(Icons.image_outlined,
-                                          size: 18),
-                                      label: const Text(
-                                        'เลือกรูปภาพ',
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.w600),
-                                      ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor:
-                                            const Color(0xFFD3E099),
-                                        foregroundColor:
-                                            const Color(0xFF3B4E1B),
-                                        elevation: 0,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(20),
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 22, vertical: 10),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      '* สามารถอัปโหลดได้สูงสุด 5 รูป (ขนาดไม่เกิน 10 MB ต่อรูป)',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: Color(0xFFA5978B),
-                                      ),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ],
-                                ),
-                        ),
+                      MultiImagePickBox(
+                        images: _images,
+                        existingUrls: _preloadedImageUrls,
+                        maxImages: _maxImages,
+                        label: 'ถ่ายรูป / เลือกรูปภาพสัตว์ (เพิ่มได้สูงสุด 5 รูป)',
+                        onChanged: (list) => setState(() => _images = list),
+                        onRemoveExistingUrl: (idx) => setState(() {
+                          final next = [..._preloadedImageUrls]..removeAt(idx);
+                          _preloadedImageUrls = next;
+                        }),
                       ),
                       const SizedBox(height: 20),
 

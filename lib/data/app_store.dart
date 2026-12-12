@@ -804,12 +804,14 @@ class AppStore extends ChangeNotifier {
       return null;
     }
     try {
-      String? imageUrl = pet.imageUrl;
-      if (pet.image != null) {
-        imageUrl = await FirebaseMediaService.uploadImage(
-          bytes: pet.image!,
-          storagePath: 'user_pets/$uid/${pet.id}.jpg',
+      final rawImages = pet.allImages;
+      var imageUrls = pet.allImageUrls;
+      if (rawImages.isNotEmpty) {
+        final uploaded = await FirebaseMediaService.uploadMultipleImages(
+          images: rawImages,
+          folderPath: 'user_pets/$uid/${pet.id}',
         );
+        imageUrls = [...imageUrls, ...uploaded].take(5).toList();
       }
       final toSave = UserPet(
         id: pet.id,
@@ -830,7 +832,8 @@ class AppStore extends ChangeNotifier {
         physicalFeatures: pet.physicalFeatures,
         ownerUid: uid,
         ownerName: ownerName,
-        imageUrl: imageUrl,
+        imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
+        imageUrls: imageUrls,
         createdAt: pet.createdAt,
       );
       await _db.collection('user_pets').doc(pet.id).set(toSave.toMap());
@@ -852,16 +855,20 @@ class AppStore extends ChangeNotifier {
       return null;
     }
     try {
-      String? imageUrl = updated.imageUrl;
-      if (updated.image != null) {
-        imageUrl = await FirebaseMediaService.uploadImage(
-          bytes: updated.image!,
-          storagePath: 'user_pets/$uid/${updated.id}.jpg',
+      final rawImages = updated.allImages;
+      var imageUrls = updated.allImageUrls;
+      if (rawImages.isNotEmpty) {
+        final uploaded = await FirebaseMediaService.uploadMultipleImages(
+          images: rawImages,
+          folderPath:
+              'user_pets/$uid/${updated.id}_${DateTime.now().millisecondsSinceEpoch}',
         );
+        imageUrls = [...imageUrls, ...uploaded].take(5).toList();
       }
       final toSave = updated.copyWith(
         ownerName: currentUser?.name ?? updated.ownerName,
-        imageUrl: imageUrl,
+        imageUrl: imageUrls.isNotEmpty ? imageUrls.first : '',
+        imageUrls: imageUrls,
         updatedAt: DateTime.now(),
       );
       await _db.collection('user_pets').doc(updated.id).update({
@@ -882,7 +889,8 @@ class AppStore extends ChangeNotifier {
         'microchipNo': toSave.microchipNo,
         'physicalFeatures': toSave.physicalFeatures,
         'ownerName': toSave.ownerName,
-        'imageUrl': toSave.imageUrl,
+        'imageUrl': imageUrls.isNotEmpty ? imageUrls.first : '',
+        'imageUrls': imageUrls,
         'updatedAt': FieldValue.serverTimestamp(),
       });
       return null;
@@ -986,11 +994,12 @@ class AppStore extends ChangeNotifier {
       return null;
     }
     try {
-      String? imageUrl = r.imageUrl;
-      if (r.image != null) {
-        imageUrl = await FirebaseMediaService.uploadImage(
-          bytes: r.image!,
-          storagePath: 'stray_reports/${r.id}.jpg',
+      final rawImages = r.allImages;
+      var imageUrls = r.allImageUrls;
+      if (rawImages.isNotEmpty) {
+        imageUrls = await FirebaseMediaService.uploadMultipleImages(
+          images: rawImages,
+          folderPath: 'stray_reports/${r.id}',
         );
       }
       final toSave = StrayReport(
@@ -1015,7 +1024,8 @@ class AppStore extends ChangeNotifier {
         handledByUid: r.handledByUid,
         handledByName: r.handledByName,
         caseNote: r.caseNote,
-        imageUrl: imageUrl,
+        imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
+        imageUrls: imageUrls,
         reportedByUid: currentUser?.id ?? '',
         reportedByName: currentUser?.name ?? '',
         isSample: r.isSample,
@@ -1138,7 +1148,9 @@ class AppStore extends ChangeNotifier {
     }
     try {
       await _db.collection('stray_reports').doc(id).delete();
-      await FirebaseMediaService.deleteByUrl(target?.imageUrl);
+      for (final url in target?.allImageUrls ?? const <String>[]) {
+        await FirebaseMediaService.deleteByUrl(url);
+      }
       return null;
     } catch (e) {
       return 'ลบรายงานไม่สำเร็จ: $e';
@@ -1161,10 +1173,11 @@ class AppStore extends ChangeNotifier {
       final rawImages = p.allImages;
       var imageUrls = p.allImageUrls;
       if (rawImages.isNotEmpty) {
-        imageUrls = await FirebaseMediaService.uploadMultipleImages(
+        final uploaded = await FirebaseMediaService.uploadMultipleImages(
           images: rawImages,
           folderPath: 'lost_pets/${p.id}',
         );
+        imageUrls = [...imageUrls, ...uploaded].take(5).toList();
       }
 
       // คำนวณลายเซ็นภาพ (Color Histogram + aHash) เพื่อเก็บลง Firestore
@@ -1250,11 +1263,12 @@ class AppStore extends ChangeNotifier {
       return null;
     }
     try {
-      String? imageUrl = p.imageUrl;
-      if (p.image != null) {
-        imageUrl = await FirebaseMediaService.uploadImage(
-          bytes: p.image!,
-          storagePath: 'adoptions/${p.id}.jpg',
+      final rawImages = p.allImages;
+      var imageUrls = p.allImageUrls;
+      if (rawImages.isNotEmpty) {
+        imageUrls = await FirebaseMediaService.uploadMultipleImages(
+          images: rawImages,
+          folderPath: 'adoptions/${p.id}',
         );
       }
       final toSave = AdoptionPet(
@@ -1277,7 +1291,8 @@ class AppStore extends ChangeNotifier {
         earType: p.earType,
         tailType: p.tailType,
         distinctiveMark: p.distinctiveMark,
-        imageUrl: imageUrl,
+        imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
+        imageUrls: imageUrls,
         createdByUid: currentUser?.id ?? '',
         status: p.status,
         createdAt: p.createdAt,
@@ -1299,7 +1314,9 @@ class AppStore extends ChangeNotifier {
     }
     try {
       await _db.collection('adoptions').doc(id).delete();
-      await FirebaseMediaService.deleteByUrl(target?.imageUrl);
+      for (final url in target?.allImageUrls ?? const <String>[]) {
+        await FirebaseMediaService.deleteByUrl(url);
+      }
       return null;
     } catch (e) {
       return 'ลบประกาศหาบ้านไม่สำเร็จ: $e';
