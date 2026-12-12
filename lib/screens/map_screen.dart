@@ -10,24 +10,24 @@ import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/haversine.dart';
 import '../widgets/common.dart';
+import '../widgets/density_heatmap_layer.dart';
 import '../widgets/map_style.dart';
 import 'chat_screen.dart';
 import 'home_shell.dart';
 
 const Color _googleBlue = Color(0xFF1A73E8);
 
-/// สีหมุดตามสไลด์บทที่ 2.3 (หน้า 5): เขียว = ปกติ, ส้ม = ขาดอาหาร/ทุพโภชนาการ, แดง = บาดเจ็บ/เร่งด่วน
+/// สีหมุดตามระดับสภาพสัตว์: เขียว = ปกติ, ส้ม = ขาดอาหาร, แดง = บาดเจ็บ / ฉุกเฉิน
 Color pinColor(StrayStatus s) => switch (s) {
       StrayStatus.normal => const Color(0xFF34A853), // เขียว: สภาพปกติ
       StrayStatus.malnourished => const Color(0xFFFA7B17), // ส้ม: ขาดอาหาร/ทุพโภชนาการ
-      StrayStatus.urgent => const Color(0xFFEA4335), // แดง: บาดเจ็บ/เร่งด่วน
+      StrayStatus.injured => const Color(0xFFEF5350), // แดง: บาดเจ็บ
+      StrayStatus.urgent => const Color(0xFFC62828), // แดงเข้ม: ฉุกเฉิน
     };
 
 Color statusColor(StrayStatus s) => pinColor(s);
 
-enum _QuickFilter { all, urgent, malnourished, dog, cat }
-
-/// หน้าแผนที่สไตล์ Google Maps: เต็มจอ สะอาดตา ค้นหาและกรองง่าย พร้อมสลับเลเยอร์ได้
+/// หน้าแผนที่สไตล์ Google Maps: เต็มจอ สะอาดตา ไล่สีความหนาแน่นต่อเนื่องทั้งแมพ พร้อมปุ่มฟิลเตอร์ครบ
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
 
@@ -43,13 +43,27 @@ class _MapScreenState extends State<MapScreen> {
   bool _mapReady = false;
   bool _locating = false;
   String _query = '';
-  _QuickFilter _filter = _QuickFilter.all;
+
+  // ตัวกรองหลายมิติบนแผนที่: ประเภทสัตว์ + ระดับเคส (เลือกผสมได้) + โหมดไล่สีความหนาแน่น
+  AnimalType? _typeFilter; // null = ทั้งหมด, dog = หมา, cat = แมว
+  final Set<StrayStatus> _statusFilters = {}; // ว่าง = ทุกสถานะ
   AppMapStyle _mapStyle = AppMapStyle.friendly;
-  bool _showDensityZones = true;
+  bool _showDensityHeatmap = true;
+  bool _showStrayPins = true;
   bool _showFoundations = true;
 
   StrayReport? _selectedStray;
   Foundation? _selectedFoundation;
+
+  int get _activeFilterCount =>
+      (_typeFilter != null ? 1 : 0) +
+      (_statusFilters.isNotEmpty ? 1 : 0) +
+      (!_showStrayPins ? 1 : 0);
+
+  bool get _isEmergencyAndInjuredSelected =>
+      _statusFilters.length == 2 &&
+      _statusFilters.contains(StrayStatus.urgent) &&
+      _statusFilters.contains(StrayStatus.injured);
 
   @override
   void initState() {
@@ -90,19 +104,315 @@ class _MapScreenState extends State<MapScreen> {
   List<StrayReport> _visibleStrays() {
     final q = _query.trim().toLowerCase();
     return _store.strayByDistance().where((s) {
-      final matchesFilter = switch (_filter) {
-        _QuickFilter.all => true,
-        _QuickFilter.urgent => s.status == StrayStatus.urgent,
-        _QuickFilter.malnourished => s.status == StrayStatus.malnourished,
-        _QuickFilter.dog => s.type == AnimalType.dog,
-        _QuickFilter.cat => s.type == AnimalType.cat,
-      };
-      if (!matchesFilter) return false;
+      if (_typeFilter != null && s.type != _typeFilter) return false;
+      if (_statusFilters.isNotEmpty && !_statusFilters.contains(s.status)) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return s.title.toLowerCase().contains(q) ||
           s.symptoms.toLowerCase().contains(q) ||
           s.status.label.toLowerCase().contains(q);
     }).toList();
+  }
+
+  void _openFilterSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          void update(VoidCallback fn) {
+            setState(fn);
+            setSheetState(() {});
+          }
+
+          final count = _visibleStrays().length;
+
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDADCE0),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'ตัวกรองแผนที่และโหมดความหนาแน่น',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.brown,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => update(() {
+                            _typeFilter = null;
+                            _statusFilters.clear();
+                            _showDensityHeatmap = true;
+                            _showStrayPins = true;
+                            _showFoundations = true;
+                          }),
+                          child: const Text('ล้างตัวกรอง'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+
+                    // 1. โหมดไล่สีความหนาแน่นทุกพื้นที่บนแมพ
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFAF8F3),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            activeTrackColor:
+                                _googleBlue.withValues(alpha: 0.45),
+                            activeThumbColor: _googleBlue,
+                            secondary: const Icon(Icons.gradient,
+                                color: Color(0xFFFA7B17)),
+                            title: const Text(
+                              'แผนที่ไล่สีความหนาแน่นทุกพื้นที่',
+                              style: TextStyle(
+                                  fontSize: 14, fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: const Text(
+                              'ไล่เฉดสีเขียว → เหลือง → ส้ม → แดง ตามความหนาแน่นสัตว์ทั่วทั้งแมพ',
+                              style: TextStyle(
+                                  fontSize: 11.5, color: AppColors.muted),
+                            ),
+                            value: _showDensityHeatmap,
+                            onChanged: (v) =>
+                                update(() => _showDensityHeatmap = v),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Text('น้อย',
+                                  style: TextStyle(
+                                      fontSize: 11, color: AppColors.muted)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Container(
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(5),
+                                    gradient: const LinearGradient(
+                                      colors: kDensityGradientColors,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              const Text('หนาแน่นมาก',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFFDC2626))),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            activeTrackColor:
+                                _googleBlue.withValues(alpha: 0.45),
+                            activeThumbColor: _googleBlue,
+                            title: const Text('แสดงหมุดสัตว์ทับบนแผนที่',
+                                style: TextStyle(fontSize: 13)),
+                            value: _showStrayPins,
+                            onChanged: (v) =>
+                                update(() => _showStrayPins = v),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // 2 & 3. กรองประเภทสัตว์: ทั้งหมด / สุนัข (หมา) / แมว
+                    const Text(
+                      'ประเภทสัตว์',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.brown,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('ทั้งหมด'),
+                          selected: _typeFilter == null,
+                          selectedColor: const Color(0xFFE8F0FE),
+                          onSelected: (_) => update(() => _typeFilter = null),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.pets, size: 16),
+                          label: const Text('สุนัข (หมา) เท่านั้น'),
+                          selected: _typeFilter == AnimalType.dog,
+                          selectedColor: const Color(0xFFDCF5E3),
+                          onSelected: (_) =>
+                              update(() => _typeFilter = AnimalType.dog),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.favorite_outline, size: 16),
+                          label: const Text('แมวเท่านั้น'),
+                          selected: _typeFilter == AnimalType.cat,
+                          selectedColor: const Color(0xFFFFE4C4),
+                          onSelected: (_) =>
+                              update(() => _typeFilter = AnimalType.cat),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // 4. กรองระดับเคส: ฉุกเฉิน / บาดเจ็บ / ทั้งคู่ / หรือผสมเอง
+                    const Text(
+                      'ระดับเคส (เลือกดูเฉพาะฉุกเฉิน บาดเจ็บ หรือทั้งคู่)',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.brown,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('ทุกสถานะ'),
+                          selected: _statusFilters.isEmpty,
+                          selectedColor: const Color(0xFFE8F0FE),
+                          onSelected: (_) =>
+                              update(() => _statusFilters.clear()),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.emergency_outlined,
+                              size: 16, color: Color(0xFFC62828)),
+                          label: const Text('เฉพาะฉุกเฉิน'),
+                          selected: _statusFilters.length == 1 &&
+                              _statusFilters.contains(StrayStatus.urgent),
+                          selectedColor: const Color(0xFFFFDAD6),
+                          onSelected: (_) => update(() {
+                            _statusFilters
+                              ..clear()
+                              ..add(StrayStatus.urgent);
+                          }),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.healing_outlined,
+                              size: 16, color: Color(0xFFEF5350)),
+                          label: const Text('เฉพาะบาดเจ็บ'),
+                          selected: _statusFilters.length == 1 &&
+                              _statusFilters.contains(StrayStatus.injured),
+                          selectedColor: const Color(0xFFFFE4E1),
+                          onSelected: (_) => update(() {
+                            _statusFilters
+                              ..clear()
+                              ..add(StrayStatus.injured);
+                          }),
+                        ),
+                        ChoiceChip(
+                          avatar: const Icon(Icons.medical_services_outlined,
+                              size: 16, color: Color(0xFFC62828)),
+                          label: const Text('ฉุกเฉิน + บาดเจ็บ (ทั้งคู่)'),
+                          selected: _isEmergencyAndInjuredSelected,
+                          selectedColor: const Color(0xFFFFC9C9),
+                          onSelected: (_) => update(() {
+                            _statusFilters
+                              ..clear()
+                              ..add(StrayStatus.urgent)
+                              ..add(StrayStatus.injured);
+                          }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'หรือเลือกผสมหลายสถานะเอง:',
+                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final s in StrayStatus.values)
+                          FilterChip(
+                            avatar: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: pinColor(s),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            label: Text(s.shortLabel,
+                                style: const TextStyle(fontSize: 12)),
+                            selected: _statusFilters.contains(s),
+                            selectedColor: pinColor(s).withValues(alpha: 0.25),
+                            onSelected: (v) => update(() {
+                              if (v) {
+                                _statusFilters.add(s);
+                              } else {
+                                _statusFilters.remove(s);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 18),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _googleBlue,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text('แสดงผลบนแผนที่ ($count เคส)'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   List<Foundation> _visibleFoundations() {
@@ -217,15 +527,17 @@ class _MapScreenState extends State<MapScreen> {
                   contentPadding: EdgeInsets.zero,
                   activeTrackColor: _googleBlue.withValues(alpha: 0.45),
                   activeThumbColor: _googleBlue,
-                  secondary: const Icon(Icons.radar, color: Color(0xFFE5884B)),
-                  title: const Text('วงพื้นที่ความหนาแน่น',
+                  secondary:
+                      const Icon(Icons.gradient, color: Color(0xFFE5884B)),
+                  title: const Text('แผนที่ไล่สีความหนาแน่นทั้งแมพ',
                       style:
                           TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                  subtitle: const Text('แสดงกลุ่มพื้นที่ที่พบสัตว์จรจัดบ่อย',
+                  subtitle: const Text(
+                      'ไล่เฉดสีเขียว–เหลือง–ส้ม–แดงต่อเนื่องทุกพื้นที่',
                       style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                  value: _showDensityZones,
+                  value: _showDensityHeatmap,
                   onChanged: (v) {
-                    setState(() => _showDensityZones = v);
+                    setState(() => _showDensityHeatmap = v);
                     setSheetState(() {});
                   },
                 ),
@@ -281,8 +593,6 @@ class _MapScreenState extends State<MapScreen> {
         final activeStrayIndex =
             activeStray != null ? strays.indexOf(activeStray) : -1;
 
-        final zones = _store.computeDensityZones(strays);
-
         return Stack(
           children: [
             // 1. แผนที่เต็มจอสไตล์ Google Maps
@@ -304,35 +614,9 @@ class _MapScreenState extends State<MapScreen> {
                 children: [
                   buildAppTileLayer(_mapStyle, context: context),
 
-                  // วงพื้นที่ความหนาแน่นแบบนุ่มนวล
-                  if (_showDensityZones)
-                    CircleLayer(
-                      circles: [
-                        for (final z in zones)
-                          CircleMarker(
-                            point: z.center,
-                            radius: z.radiusMeters,
-                            useRadiusInMeter: true,
-                            color: switch (z.densityLevel) {
-                              'high' => const Color(0xFFEA4335)
-                                  .withValues(alpha: 0.16),
-                              'medium' => const Color(0xFFFBBC04)
-                                  .withValues(alpha: 0.20),
-                              _ => const Color(0xFF34A853)
-                                  .withValues(alpha: 0.16),
-                            },
-                            borderColor: switch (z.densityLevel) {
-                              'high' => const Color(0xFFEA4335)
-                                  .withValues(alpha: 0.7),
-                              'medium' => const Color(0xFFF29900)
-                                  .withValues(alpha: 0.75),
-                              _ => const Color(0xFF34A853)
-                                  .withValues(alpha: 0.7),
-                            },
-                            borderStrokeWidth: 1.8,
-                          ),
-                      ],
-                    ),
+                  // แผนที่ไล่สีความหนาแน่นต่อเนื่องทุกพื้นที่ (เขียว -> เหลือง -> ส้ม -> แดง)
+                  if (_showDensityHeatmap)
+                    ContinuousDensityHeatmapLayer(reports: strays),
 
                   // หมุดทั้งหมด (ตำแหน่งฉัน + มูลนิธิ + สัตว์จรจัด)
                   MarkerLayer(
@@ -390,19 +674,20 @@ class _MapScreenState extends State<MapScreen> {
                         ),
 
                       // หมุดสัตว์จรจัดสไตล์ Google Maps Pin
-                      for (final s in strays)
-                        Marker(
-                          point: s.location,
-                          width: activeStray == s ? 46 : 36,
-                          height: activeStray == s ? 46 : 36,
-                          alignment: Alignment.topCenter,
-                          child: _GooglePlacePin(
-                            color: pinColor(s.status),
-                            icon: Icons.pets_rounded,
-                            isSelected: activeStray == s,
-                            onTap: () => _focusStray(s),
+                      if (_showStrayPins)
+                        for (final s in strays)
+                          Marker(
+                            point: s.location,
+                            width: activeStray == s ? 46 : 36,
+                            height: activeStray == s ? 46 : 36,
+                            alignment: Alignment.topCenter,
+                            child: _GooglePlacePin(
+                              color: pinColor(s.status),
+                              icon: Icons.pets_rounded,
+                              isSelected: activeStray == s,
+                              onTap: () => _focusStray(s),
+                            ),
                           ),
-                        ),
                     ],
                   ),
                 ],
@@ -504,7 +789,7 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
 
-            // 5. แถบ Legend ความหนาแน่นแบบ Compact + ป้ายเครดิตแผนที่ (ซ้ายล่างเหนือการ์ด)
+            // 5. แถบสเกลสีความหนาแน่น (เขียว->เหลือง->ส้ม->แดง) + ป้ายเครดิตแผนที่
             Positioned(
               left: 14,
               bottom: (activeStray != null || selectedFoundation != null)
@@ -514,32 +799,8 @@ class _MapScreenState extends State<MapScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_showDensityZones)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.94),
-                        borderRadius: BorderRadius.circular(18),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.10),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _legendDot(const Color(0xFFEA4335), 'มาก'),
-                          const SizedBox(width: 8),
-                          _legendDot(const Color(0xFFFBBC04), 'กลาง'),
-                          const SizedBox(width: 8),
-                          _legendDot(const Color(0xFF34A853), 'น้อย'),
-                        ],
-                      ),
-                    ),
+                  if (_showDensityHeatmap)
+                    DensityGradientLegend(caseCount: strays.length),
                   const SizedBox(height: 6),
                   Container(
                     padding:
@@ -646,8 +907,7 @@ class _MapScreenState extends State<MapScreen> {
             )
           else
             Container(
-              margin: const EdgeInsets.only(right: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               decoration: BoxDecoration(
                 color: const Color(0xFFE8F0FE),
                 borderRadius: BorderRadius.circular(14),
@@ -661,54 +921,133 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               ),
             ),
+          const SizedBox(width: 4),
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Badge(
+              isLabelVisible: _activeFilterCount > 0,
+              label: Text('$_activeFilterCount'),
+              child: IconButton(
+                tooltip: 'ฟิลเตอร์การกรองและโหมดความหนาแน่น',
+                visualDensity: VisualDensity.compact,
+                style: IconButton.styleFrom(
+                  backgroundColor: _activeFilterCount > 0
+                      ? _googleBlue
+                      : const Color(0xFFF1F3F4),
+                  foregroundColor: _activeFilterCount > 0
+                      ? Colors.white
+                      : const Color(0xFF3C4043),
+                ),
+                icon: const Icon(Icons.tune, size: 19),
+                onPressed: _openFilterSheet,
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
   Widget _buildFilterChipsRow() {
+    final isAllClear = _typeFilter == null && _statusFilters.isEmpty;
+    final onlyUrgent = _statusFilters.length == 1 &&
+        _statusFilters.contains(StrayStatus.urgent);
+    final onlyInjured = _statusFilters.length == 1 &&
+        _statusFilters.contains(StrayStatus.injured);
+
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       clipBehavior: Clip.none,
       child: Row(
         children: [
           _FloatingFilterPill(
+            icon: Icons.gradient,
+            iconColor: const Color(0xFFFA7B17),
+            label: 'ความหนาแน่น',
+            selected: _showDensityHeatmap,
+            onTap: () =>
+                setState(() => _showDensityHeatmap = !_showDensityHeatmap),
+          ),
+          const SizedBox(width: 8),
+          _FloatingFilterPill(
             icon: Icons.pets_rounded,
             label: 'ทั้งหมด',
-            selected: _filter == _QuickFilter.all,
-            onTap: () => setState(() => _filter = _QuickFilter.all),
-          ),
-          const SizedBox(width: 8),
-          _FloatingFilterPill(
-            icon: Icons.medical_services_outlined,
-            iconColor: const Color(0xFFEA4335),
-            label: 'บาดเจ็บ/เร่งด่วน',
-            selected: _filter == _QuickFilter.urgent,
-            onTap: () => setState(() => _filter = _QuickFilter.urgent),
-          ),
-          const SizedBox(width: 8),
-          _FloatingFilterPill(
-            icon: Icons.restaurant_outlined,
-            iconColor: const Color(0xFFFA7B17),
-            label: 'ขาดอาหาร',
-            selected: _filter == _QuickFilter.malnourished,
-            onTap: () => setState(() => _filter = _QuickFilter.malnourished),
+            selected: isAllClear,
+            onTap: () => setState(() {
+              _typeFilter = null;
+              _statusFilters.clear();
+            }),
           ),
           const SizedBox(width: 8),
           _FloatingFilterPill(
             icon: Icons.pets_outlined,
             iconColor: const Color(0xFF34A853),
             label: 'สุนัข',
-            selected: _filter == _QuickFilter.dog,
-            onTap: () => setState(() => _filter = _QuickFilter.dog),
+            selected: _typeFilter == AnimalType.dog,
+            onTap: () => setState(() {
+              _typeFilter =
+                  _typeFilter == AnimalType.dog ? null : AnimalType.dog;
+            }),
           ),
           const SizedBox(width: 8),
           _FloatingFilterPill(
             icon: Icons.favorite_outline,
             iconColor: const Color(0xFFFA7B17),
             label: 'แมว',
-            selected: _filter == _QuickFilter.cat,
-            onTap: () => setState(() => _filter = _QuickFilter.cat),
+            selected: _typeFilter == AnimalType.cat,
+            onTap: () => setState(() {
+              _typeFilter =
+                  _typeFilter == AnimalType.cat ? null : AnimalType.cat;
+            }),
+          ),
+          const SizedBox(width: 8),
+          _FloatingFilterPill(
+            icon: Icons.emergency_outlined,
+            iconColor: const Color(0xFFC62828),
+            label: 'ฉุกเฉิน',
+            selected: onlyUrgent,
+            onTap: () => setState(() {
+              if (onlyUrgent) {
+                _statusFilters.clear();
+              } else {
+                _statusFilters
+                  ..clear()
+                  ..add(StrayStatus.urgent);
+              }
+            }),
+          ),
+          const SizedBox(width: 8),
+          _FloatingFilterPill(
+            icon: Icons.healing_outlined,
+            iconColor: const Color(0xFFEF5350),
+            label: 'บาดเจ็บ',
+            selected: onlyInjured,
+            onTap: () => setState(() {
+              if (onlyInjured) {
+                _statusFilters.clear();
+              } else {
+                _statusFilters
+                  ..clear()
+                  ..add(StrayStatus.injured);
+              }
+            }),
+          ),
+          const SizedBox(width: 8),
+          _FloatingFilterPill(
+            icon: Icons.medical_services_outlined,
+            iconColor: const Color(0xFFC62828),
+            label: 'ฉุกเฉิน+บาดเจ็บ',
+            selected: _isEmergencyAndInjuredSelected,
+            onTap: () => setState(() {
+              if (_isEmergencyAndInjuredSelected) {
+                _statusFilters.clear();
+              } else {
+                _statusFilters
+                  ..clear()
+                  ..add(StrayStatus.urgent)
+                  ..add(StrayStatus.injured);
+              }
+            }),
           ),
           const SizedBox(width: 8),
           _FloatingFilterPill(
@@ -723,28 +1062,6 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _legendDot(Color color, String text) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          text,
-          style: const TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w600,
-            color: AppColors.brown,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -1399,7 +1716,7 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                     const SizedBox(height: 10),
                     Text('อาการเบื้องต้น: ${current.symptoms}'),
                   ],
-                  if (current.status == StrayStatus.urgent &&
+                  if (current.status.isRedCase &&
                       current.assignedFoundationName.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Container(
@@ -1621,8 +1938,8 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                                       fontSize: 11, color: AppColors.muted),
                                 ),
                               ],
-                              // ส่งเคสเฉพาะเคสสีแดง (บาดเจ็บ/เร่งด่วน) ไปยังมูลนิธิที่ใกล้ที่สุดอันดับ 1 เท่านั้น
-                              if (current.status == StrayStatus.urgent &&
+                              // ส่งเคสเฉพาะเคสสีแดง (บาดเจ็บ / ฉุกเฉิน) ไปยังมูลนิธิที่ใกล้ที่สุดอันดับ 1 เท่านั้น
+                              if (current.status.isRedCase &&
                                   m.rank == 1) ...[
                                 const SizedBox(height: 8),
                                 Row(

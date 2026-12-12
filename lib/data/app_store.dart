@@ -939,7 +939,7 @@ class AppStore extends ChangeNotifier {
         if (d > maxSpread) maxSpread = d;
       }
 
-      final hasUrgent = cluster.any((s) => s.status == StrayStatus.urgent);
+      final hasUrgent = cluster.any((s) => s.status.isRedCase);
       final hasNeedCare = cluster.any(
         (s) => s.status == StrayStatus.malnourished,
       );
@@ -1096,17 +1096,19 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  /// เคสสีแดง (บาดเจ็บ/เร่งด่วน) ที่ส่งให้มูลนิธิที่ใกล้ที่สุด
+  /// เคสสีแดง (บาดเจ็บ / ฉุกเฉิน) ที่ส่งให้มูลนิธิที่ใกล้ที่สุด
   List<StrayReport> urgentFoundationCases() {
     final list = strays
-        .where((s) =>
-            s.status == StrayStatus.urgent &&
-            s.assignedFoundationId.isNotEmpty)
+        .where(
+            (s) => s.status.isRedCase && s.assignedFoundationId.isNotEmpty)
         .toList();
     list.sort((a, b) {
       final aDone = a.caseStatus == 'helped' ? 1 : 0;
       final bDone = b.caseStatus == 'helped' ? 1 : 0;
       if (aDone != bDone) return aDone.compareTo(bDone);
+      final aUrg = a.status == StrayStatus.urgent ? 0 : 1;
+      final bUrg = b.status == StrayStatus.urgent ? 0 : 1;
+      if (aUrg != bUrg) return aUrg.compareTo(bUrg);
       return b.reportedAt.compareTo(a.reportedAt);
     });
     return list;
@@ -1114,12 +1116,14 @@ class AppStore extends ChangeNotifier {
 
   /// เคสสีแดงทั้งหมดบนแผนที่ (รวมเคสเก่าที่ยังไม่ได้ผูกมูลนิธิ)
   List<StrayReport> allUrgentCases() {
-    final list =
-        strays.where((s) => s.status == StrayStatus.urgent).toList();
+    final list = strays.where((s) => s.status.isRedCase).toList();
     list.sort((a, b) {
       final aDone = a.caseStatus == 'helped' ? 1 : 0;
       final bDone = b.caseStatus == 'helped' ? 1 : 0;
       if (aDone != bDone) return aDone.compareTo(bDone);
+      final aUrg = a.status == StrayStatus.urgent ? 0 : 1;
+      final bUrg = b.status == StrayStatus.urgent ? 0 : 1;
+      if (aUrg != bUrg) return aUrg.compareTo(bUrg);
       return b.reportedAt.compareTo(a.reportedAt);
     });
     return list;

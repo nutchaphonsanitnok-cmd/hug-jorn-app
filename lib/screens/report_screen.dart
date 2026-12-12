@@ -151,9 +151,9 @@ class _StrayReportFormState extends State<StrayReportForm> {
     }
 
     setState(() => _saving = true);
-    // เฉพาะเคสสีแดง (บาดเจ็บ/เร่งด่วน) ให้ส่งไปยังมูลนิธิที่ใกล้ที่สุด 1 แห่งอัตโนมัติ
+    // เฉพาะเคสสีแดง (บาดเจ็บ / ฉุกเฉิน) ให้ส่งไปยังมูลนิธิที่ใกล้ที่สุด 1 แห่งอัตโนมัติ
     Foundation? nearestFoundation;
-    if (_status == StrayStatus.urgent) {
+    if (_status!.isRedCase) {
       final nearest = _store.knnFoundationsNear(_pin, k: 1);
       if (nearest.isNotEmpty) {
         nearestFoundation = nearest.first.foundation;

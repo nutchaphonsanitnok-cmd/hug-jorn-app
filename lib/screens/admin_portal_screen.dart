@@ -212,8 +212,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         _store.foundations.where((f) => !f.approved).length;
     final urgentStrays = _store.strays
         .where((s) =>
-            s.status == StrayStatus.malnourished ||
-            s.status == StrayStatus.urgent)
+            s.status == StrayStatus.malnourished || s.status.isRedCase)
         .length;
     return pendingFoundations + urgentStrays;
   }
@@ -222,8 +221,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
     final pending = _store.foundations.where((f) => !f.approved).toList();
     final needCare = _store.strays
         .where((s) =>
-            s.status == StrayStatus.malnourished ||
-            s.status == StrayStatus.urgent)
+            s.status == StrayStatus.malnourished || s.status.isRedCase)
         .toList();
 
     showModalBottomSheet(

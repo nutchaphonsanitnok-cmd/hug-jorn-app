@@ -35,7 +35,8 @@ extension AnimalTypeLabel on AnimalType {
       };
 }
 
-/// ระดับสภาพสัตว์ / ความเร่งด่วนตามสไลด์บทที่ 2.3 (3 ระดับสี: เขียว / ส้ม / แดง)
+/// ระดับสภาพสัตว์ / ความเร่งด่วนตามสไลด์บทที่ 2.3 (กลุ่มสีเขียว / ส้ม / แดง)
+/// แยก `injured` (บาดเจ็บ) และ `urgent` (ฉุกเฉิน) เพื่อรองรับตัวกรองดูเฉพาะฉุกเฉิน / บาดเจ็บ / ทั้งคู่
 enum StrayStatus {
   /// สีเขียว: สภาพปกติ
   normal,
@@ -43,7 +44,10 @@ enum StrayStatus {
   /// สีส้ม: ขาดอาหารหรือมีภาวะทุพโภชนาการ
   malnourished,
 
-  /// สีแดง: บาดเจ็บ ต้องการความช่วยเหลือเร่งด่วน
+  /// สีแดง: บาดเจ็บ (ส่งให้มูลนิธิใกล้สุดอัตโนมัติ)
+  injured,
+
+  /// สีแดงเข้ม: ฉุกเฉินเร่งด่วน (ส่งให้มูลนิธิใกล้สุดอัตโนมัติ)
   urgent,
 }
 
@@ -51,19 +55,26 @@ extension StrayStatusLabel on StrayStatus {
   String get label => switch (this) {
         StrayStatus.normal => 'ปกติ',
         StrayStatus.malnourished => 'ขาดอาหาร/ทุพโภชนาการ',
-        StrayStatus.urgent => 'บาดเจ็บ/เร่งด่วน',
+        StrayStatus.injured => 'บาดเจ็บ',
+        StrayStatus.urgent => 'ฉุกเฉิน',
       };
 
   String get shortLabel => switch (this) {
         StrayStatus.normal => 'ปกติ',
         StrayStatus.malnourished => 'ขาดอาหาร',
-        StrayStatus.urgent => 'บาดเจ็บ/เร่งด่วน',
+        StrayStatus.injured => 'บาดเจ็บ',
+        StrayStatus.urgent => 'ฉุกเฉิน',
       };
 
-  /// รองรับข้อมูลเดิมใน Firestore ('sick' -> malnourished, 'injured' -> urgent)
+  /// เคสกลุ่มสีแดง (บาดเจ็บ / ฉุกเฉิน) ที่ส่งต่อไปยังมูลนิธิที่ใกล้ที่สุดอัตโนมัติ
+  bool get isRedCase =>
+      this == StrayStatus.injured || this == StrayStatus.urgent;
+
+  /// รองรับข้อมูลเดิมใน Firestore ('sick' -> malnourished)
   static StrayStatus fromName(String? value) => switch (value) {
         'malnourished' || 'sick' => StrayStatus.malnourished,
-        'urgent' || 'injured' => StrayStatus.urgent,
+        'injured' => StrayStatus.injured,
+        'urgent' => StrayStatus.urgent,
         _ => StrayStatus.normal,
       };
 }
