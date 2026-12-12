@@ -1843,10 +1843,10 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                   // KNN Top-3 มูลนิธิใกล้เคียง + พิจารณาความพร้อม/ทรัพยากร (สไลด์ 2.2 & 2.3)
                   if (knnFoundations.isNotEmpty) ...[
                     const Divider(height: 28),
-                    Text(
-                      'มูลนิธิใกล้จุดนี้ที่สุด (KNN: K=${knnFoundations.length} + ความพร้อม)',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700, fontSize: 14),
+                    const Text(
+                      'มูลนิธิที่ใกล้ที่สุด',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                     ),
                     const SizedBox(height: 8),
                     for (final m in knnFoundations)
