@@ -389,39 +389,52 @@ class ViewModeTogglePill extends StatelessWidget {
     const selectedBg = Color(0xFFC2E7FF);
     const selectedFg = Color(0xFF004A77);
     const unselectedFg = Color(0xFF1F1F1F);
-    const borderColor = Color(0xFF8E918F);
+    const borderColor = Color(0xFF747775);
+    const radius = BorderRadius.all(Radius.circular(18));
 
-    return Container(
-      height: 36,
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor, width: 1),
+        borderRadius: radius,
+        border: Border.all(color: borderColor, width: 1.0),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _segment(
-            selected: !isGrid,
-            icon: Icons.menu_rounded,
-            tooltip: 'มุมมองรายการ (List)',
-            selectedBg: selectedBg,
-            selectedFg: selectedFg,
-            unselectedFg: unselectedFg,
-            onTap: () => onChanged(false),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Material(
+          color: Colors.white,
+          child: SizedBox(
+            height: 36,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _segment(
+                  selected: !isGrid,
+                  icon: Icons.menu_rounded,
+                  tooltip: 'มุมมองรายการ (List)',
+                  selectedBg: selectedBg,
+                  selectedFg: selectedFg,
+                  unselectedFg: unselectedFg,
+                  onTap: () => onChanged(false),
+                ),
+                const VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: borderColor,
+                ),
+                _segment(
+                  selected: isGrid,
+                  icon: Icons.grid_view_outlined,
+                  tooltip: 'มุมมองรูปใหญ่ (Grid)',
+                  selectedBg: selectedBg,
+                  selectedFg: selectedFg,
+                  unselectedFg: unselectedFg,
+                  onTap: () => onChanged(true),
+                ),
+              ],
+            ),
           ),
-          Container(width: 1, height: 36, color: borderColor),
-          _segment(
-            selected: isGrid,
-            icon: Icons.grid_view_rounded,
-            tooltip: 'มุมมองรูปใหญ่ (Grid)',
-            selectedBg: selectedBg,
-            selectedFg: selectedFg,
-            unselectedFg: unselectedFg,
-            onTap: () => onChanged(true),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -442,14 +455,14 @@ class ViewModeTogglePill extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
           color: selected ? selectedBg : Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 13),
+          padding: EdgeInsets.symmetric(horizontal: selected ? 13 : 15),
           alignment: Alignment.center,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (selected) ...[
                 Icon(Icons.check_rounded, size: 16, color: selectedFg),
-                const SizedBox(width: 4),
+                const SizedBox(width: 5),
               ],
               Icon(
                 icon,
