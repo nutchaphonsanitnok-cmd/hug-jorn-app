@@ -16,15 +16,16 @@ const List<Color> kDensityGradientColors = [
   Color(0xFF84CC16), // น้อย (เขียวมะนาว)
   Color(0xFFFACC15), // ปานกลาง (เหลือง)
   Color(0xFFFB923C), // ค่อนข้างมาก (ส้ม)
-  Color(0xFFF97316), // มาก (ส้มเข้ม)
-  Color(0xFFDC2626), // หนาแน่นสูงมาก (แดง)
+  Color(0xFFEA580C), // มาก (ส้มเข้ม)
+  Color(0xFFDC2626), // หนาแน่นสูง (แดงสด)
+  Color(0xFF991B1B), // หนาแน่นสูงมาก (แดงเข้ม)
 ];
 
 /// แปลงค่าความหนาแน่นที่ normalize แล้ว [t] (0.0 – 1.0) เป็นสีพร้อมค่าความโปร่งใส
-/// โทนสีสดชัด ไล่จากเขียว -> เขียวมะนาว -> เหลือง -> ส้ม -> แดง โดยเน้นจุดรวมกลุ่มหนาแน่นให้เห็นชัด
+/// โทนสีสดชัด ไล่จากเขียว -> เขียวมะนาว -> เหลือง -> ส้ม -> แดงสด -> แดงเข้มตรงแกนกลาง
 Color densityColorFor(double t) {
   final clamped = t.clamp(0.0, 1.0);
-  const stops = [0.0, 0.22, 0.44, 0.64, 0.78, 0.94];
+  const stops = [0.0, 0.20, 0.40, 0.56, 0.70, 0.84, 1.0];
 
   Color base = kDensityGradientColors.last;
   for (var i = 0; i < stops.length - 1; i++) {
@@ -39,8 +40,8 @@ Color densityColorFor(double t) {
     }
   }
 
-  // เพิ่มความสดชัดของโทนสี (0.24 ในพื้นที่ทั่วไป ไล่ขึ้นถึง 0.56 ตรงจุดแดงหนาแน่น)
-  final alpha = 0.24 + clamped * 0.32;
+  // พื้นที่ทั่วไปโปร่งใสพอเหมาะ (0.24) และเข้มชัดขึ้นชัดเจนในโซนสีแดง (สูงสุด 0.72)
+  final alpha = 0.24 + math.pow(clamped, 1.15) * 0.48;
   return base.withValues(alpha: alpha);
 }
 
@@ -162,8 +163,8 @@ class _ContinuousHeatmapPainter extends CustomPainter {
           }
         }
 
-        // โค้งปรับระดับให้สีชัดและเห็นแกนสีแดงเด่นในจุดที่มีสัตว์รวมกลุ่ม 3+ ตัวขึ้นไป
-        final t = (1.0 - math.exp(-density * 0.58)).clamp(0.0, 1.0);
+        // โค้งปรับระดับให้โซนรวมกลุ่มหนาแน่นแสดงสีแดงเข้มเด่นชัด
+        final t = (1.0 - math.exp(-density * 0.65)).clamp(0.0, 1.0);
         colors[vi] = densityColorFor(t).toARGB32();
         vi++;
       }
