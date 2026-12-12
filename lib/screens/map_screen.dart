@@ -60,11 +60,6 @@ class _MapScreenState extends State<MapScreen> {
       (_statusFilters.isNotEmpty ? 1 : 0) +
       (!_showStrayPins ? 1 : 0);
 
-  bool get _isEmergencyAndInjuredSelected =>
-      _statusFilters.length == 2 &&
-      _statusFilters.contains(StrayStatus.urgent) &&
-      _statusFilters.contains(StrayStatus.injured);
-
   @override
   void initState() {
     super.initState();
@@ -299,9 +294,9 @@ class _MapScreenState extends State<MapScreen> {
 
                     const SizedBox(height: 16),
 
-                    // 4. กรองระดับเคส: ฉุกเฉิน / บาดเจ็บ / ทั้งคู่ / หรือผสมเอง
+                    // 4. กรองระดับเคส (เลือกได้หลายข้อพร้อมกัน เช่น ฉุกเฉิน / บาดเจ็บ / หรือทั้งคู่)
                     const Text(
-                      'ระดับเคส (เลือกดูเฉพาะฉุกเฉิน บาดเจ็บ หรือทั้งคู่)',
+                      'ระดับเคส (เลือกได้ 1 อย่างหรือหลายอย่างพร้อมกัน)',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -320,58 +315,12 @@ class _MapScreenState extends State<MapScreen> {
                           onSelected: (_) =>
                               update(() => _statusFilters.clear()),
                         ),
-                        ChoiceChip(
-                          avatar: const Icon(Icons.emergency_outlined,
-                              size: 16, color: Color(0xFFC62828)),
-                          label: const Text('เฉพาะฉุกเฉิน'),
-                          selected: _statusFilters.length == 1 &&
-                              _statusFilters.contains(StrayStatus.urgent),
-                          selectedColor: const Color(0xFFFFDAD6),
-                          onSelected: (_) => update(() {
-                            _statusFilters
-                              ..clear()
-                              ..add(StrayStatus.urgent);
-                          }),
-                        ),
-                        ChoiceChip(
-                          avatar: const Icon(Icons.healing_outlined,
-                              size: 16, color: Color(0xFFEF5350)),
-                          label: const Text('เฉพาะบาดเจ็บ'),
-                          selected: _statusFilters.length == 1 &&
-                              _statusFilters.contains(StrayStatus.injured),
-                          selectedColor: const Color(0xFFFFE4E1),
-                          onSelected: (_) => update(() {
-                            _statusFilters
-                              ..clear()
-                              ..add(StrayStatus.injured);
-                          }),
-                        ),
-                        ChoiceChip(
-                          avatar: const Icon(Icons.medical_services_outlined,
-                              size: 16, color: Color(0xFFC62828)),
-                          label: const Text('ฉุกเฉิน + บาดเจ็บ (ทั้งคู่)'),
-                          selected: _isEmergencyAndInjuredSelected,
-                          selectedColor: const Color(0xFFFFC9C9),
-                          onSelected: (_) => update(() {
-                            _statusFilters
-                              ..clear()
-                              ..add(StrayStatus.urgent)
-                              ..add(StrayStatus.injured);
-                          }),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'หรือเลือกผสมหลายสถานะเอง:',
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final s in StrayStatus.values)
+                        for (final s in const [
+                          StrayStatus.urgent,
+                          StrayStatus.injured,
+                          StrayStatus.malnourished,
+                          StrayStatus.normal,
+                        ])
                           FilterChip(
                             avatar: Container(
                               width: 10,
@@ -382,7 +331,7 @@ class _MapScreenState extends State<MapScreen> {
                               ),
                             ),
                             label: Text(s.shortLabel,
-                                style: const TextStyle(fontSize: 12)),
+                                style: const TextStyle(fontSize: 12.5)),
                             selected: _statusFilters.contains(s),
                             selectedColor: pinColor(s).withValues(alpha: 0.25),
                             onSelected: (v) => update(() {
@@ -950,10 +899,8 @@ class _MapScreenState extends State<MapScreen> {
 
   Widget _buildFilterChipsRow() {
     final isAllClear = _typeFilter == null && _statusFilters.isEmpty;
-    final onlyUrgent = _statusFilters.length == 1 &&
-        _statusFilters.contains(StrayStatus.urgent);
-    final onlyInjured = _statusFilters.length == 1 &&
-        _statusFilters.contains(StrayStatus.injured);
+    final hasUrgent = _statusFilters.contains(StrayStatus.urgent);
+    final hasInjured = _statusFilters.contains(StrayStatus.injured);
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -1005,14 +952,12 @@ class _MapScreenState extends State<MapScreen> {
             icon: Icons.emergency_outlined,
             iconColor: const Color(0xFFC62828),
             label: 'ฉุกเฉิน',
-            selected: onlyUrgent,
+            selected: hasUrgent,
             onTap: () => setState(() {
-              if (onlyUrgent) {
-                _statusFilters.clear();
+              if (hasUrgent) {
+                _statusFilters.remove(StrayStatus.urgent);
               } else {
-                _statusFilters
-                  ..clear()
-                  ..add(StrayStatus.urgent);
+                _statusFilters.add(StrayStatus.urgent);
               }
             }),
           ),
@@ -1021,31 +966,12 @@ class _MapScreenState extends State<MapScreen> {
             icon: Icons.healing_outlined,
             iconColor: const Color(0xFFEF5350),
             label: 'บาดเจ็บ',
-            selected: onlyInjured,
+            selected: hasInjured,
             onTap: () => setState(() {
-              if (onlyInjured) {
-                _statusFilters.clear();
+              if (hasInjured) {
+                _statusFilters.remove(StrayStatus.injured);
               } else {
-                _statusFilters
-                  ..clear()
-                  ..add(StrayStatus.injured);
-              }
-            }),
-          ),
-          const SizedBox(width: 8),
-          _FloatingFilterPill(
-            icon: Icons.medical_services_outlined,
-            iconColor: const Color(0xFFC62828),
-            label: 'ฉุกเฉิน+บาดเจ็บ',
-            selected: _isEmergencyAndInjuredSelected,
-            onTap: () => setState(() {
-              if (_isEmergencyAndInjuredSelected) {
-                _statusFilters.clear();
-              } else {
-                _statusFilters
-                  ..clear()
-                  ..add(StrayStatus.urgent)
-                  ..add(StrayStatus.injured);
+                _statusFilters.add(StrayStatus.injured);
               }
             }),
           ),
