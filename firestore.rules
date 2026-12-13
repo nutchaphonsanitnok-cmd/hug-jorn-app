@@ -23,6 +23,7 @@ rules_version = '2';
 // Document ID: {reportId}
 // Fields:
 //   - type: string (required, 'dog' | 'cat' | 'other')
+//   - otherAnimalType: string (optional, 0..100 chars)
 //   - description: string (required, 1..500 chars)
 //   - symptoms: string (optional, 0..500 chars)
 //   - status: string (required, 'normal' | 'malnourished' | 'injured' | 'sick' | 'urgent')
@@ -35,9 +36,13 @@ rules_version = '2';
 //   - isSample: bool (optional, only admin may set true)
 //   - animalId: string (optional, 0..100 chars)
 //   - sex: string (optional, 0..100 chars)
+//   - age: string (optional, 0..50 chars)
 //   - bodySize: string (optional, 0..100 chars)
 //   - coatColor: string (optional, 0..100 chars)
 //   - pattern: string (optional, 0..100 chars)
+//   - furLength: string (optional, 0..100 chars)
+//   - earType: string (optional, 0..100 chars)
+//   - tailType: string (optional, 0..100 chars)
 //   - caseStatus: string (optional, 'open' | 'pending' | 'in_progress' | 'helped' | 'resolved' | 'closed')
 //   - confirmCount: int (optional, 0..100000; crowdsourcing update increments by +1)
 //   - lastVerifiedAt: timestamp | null (optional)
@@ -54,6 +59,7 @@ rules_version = '2';
 // Fields:
 //   - name: string (required, 1..100 chars)
 //   - type: string (required, 'dog' | 'cat' | 'other')
+//   - otherAnimalType: string (optional, 0..100 chars)
 //   - breed: string (optional, 0..100 chars)
 //   - age: string (optional, 0..50 chars)
 //   - disease: string (optional, 0..300 chars)
@@ -85,9 +91,10 @@ rules_version = '2';
 // Fields:
 //   - name: string (required, 1..100 chars)
 //   - type: string (required, 'dog' | 'cat' | 'other')
+//   - otherAnimalType: string (optional, 0..100 chars)
 //   - breed: string (optional, 0..100 chars)
 //   - age: string (optional, 0..50 chars)
-//   - sex: string (optional, 0..30 chars)
+//   - sex: string (optional, 0..100 chars)
 //   - animalId: string (optional, 0..300 chars)
 //   - bodySize: string (optional, 0..300 chars)
 //   - coatColor: string (optional, 0..300 chars)
@@ -147,12 +154,13 @@ rules_version = '2';
 //   - petCode: string (required, 1..60 chars, immutable for owner)
 //   - name: string (required, 1..100 chars)
 //   - type: string (required, 'dog' | 'cat' | 'other')
+//   - otherAnimalType: string (optional, 0..100 chars)
 //   - breed: string (optional, 0..100 chars)
 //   - microchipNo: string (optional, 0..100 chars)
 //   - physicalFeatures: string (optional, 0..1000 chars)
 //   - color: string (optional, 0..100 chars)
 //   - age: string (optional, 0..50 chars)
-//   - sex: string (optional, 0..30 chars)
+//   - sex: string (optional, 0..100 chars)
 //   - bodySize: string (optional, 0..300 chars)
 //   - coatColor: string (optional, 0..300 chars)
 //   - pattern: string (optional, 0..300 chars)
@@ -411,9 +419,10 @@ service cloud.firestore {
 
     function isValidStrayReport(data) {
       return hasOnlyAllowedFields([
-          'type', 'description', 'symptoms', 'status', 'location',
+          'type', 'otherAnimalType', 'description', 'symptoms', 'status', 'location',
           'reportedAt', 'imageUrl', 'imageUrls', 'reportedByUid', 'reportedByName',
-          'isSample', 'animalId', 'sex', 'bodySize', 'coatColor', 'pattern',
+          'isSample', 'animalId', 'sex', 'age', 'bodySize', 'coatColor', 'pattern',
+          'furLength', 'earType', 'tailType',
           'caseStatus', 'confirmCount', 'lastVerifiedAt',
           'lastUpdatedByName', 'updatedAt', 'handledByUid',
           'handledByName', 'caseNote',
@@ -421,6 +430,7 @@ service cloud.firestore {
         ])
         && hasRequiredFields(['type', 'description', 'status', 'location', 'reportedAt', 'reportedByUid'])
         && isValidAnimalType(data.type)
+        && isValidOptionalString(data, 'otherAnimalType', 100)
         && isValidString(data.description, 1, 500)
         && isValidOptionalString(data, 'symptoms', 500)
         && data.status in ['normal', 'malnourished', 'injured', 'sick', 'urgent']
@@ -433,9 +443,13 @@ service cloud.firestore {
         && (!('isSample' in data) || data.isSample is bool)
         && isValidOptionalString(data, 'animalId', 100)
         && isValidOptionalString(data, 'sex', 100)
+        && isValidOptionalString(data, 'age', 50)
         && isValidOptionalString(data, 'bodySize', 100)
         && isValidOptionalString(data, 'coatColor', 100)
         && isValidOptionalString(data, 'pattern', 100)
+        && isValidOptionalString(data, 'furLength', 100)
+        && isValidOptionalString(data, 'earType', 100)
+        && isValidOptionalString(data, 'tailType', 100)
         && (!('caseStatus' in data) || data.caseStatus in ['open', 'pending', 'in_progress', 'helped', 'resolved', 'closed'])
         && (!('confirmCount' in data) || (data.confirmCount is int && data.confirmCount >= 0 && data.confirmCount <= 100000))
         && isValidNullableTimestamp(data, 'lastVerifiedAt')
@@ -470,7 +484,7 @@ service cloud.firestore {
 
     function isValidLostPet(data) {
       return hasOnlyAllowedFields([
-          'name', 'type', 'breed', 'age', 'disease',
+          'name', 'type', 'otherAnimalType', 'breed', 'age', 'disease',
           'animalId', 'sex', 'bodySize', 'coatColor', 'pattern',
           'furLength', 'earType', 'tailType', 'distinctiveMark',
           'lostAt', 'lastSeenPlace', 'contact', 'imageUrl', 'imageUrls',
@@ -480,6 +494,7 @@ service cloud.firestore {
         && hasRequiredFields(['name', 'type', 'lostAt', 'lastSeenPlace', 'contact', 'ownerUid', 'status'])
         && isValidString(data.name, 1, 100)
         && isValidAnimalType(data.type)
+        && isValidOptionalString(data, 'otherAnimalType', 100)
         && isValidOptionalString(data, 'breed', 100)
         && isValidOptionalString(data, 'age', 50)
         && isValidOptionalString(data, 'disease', 300)
@@ -509,7 +524,7 @@ service cloud.firestore {
 
     function isValidAdoption(data) {
       return hasOnlyAllowedFields([
-          'name', 'type', 'breed', 'age', 'sex',
+          'name', 'type', 'otherAnimalType', 'breed', 'age', 'sex',
           'animalId', 'bodySize', 'coatColor', 'pattern',
           'furLength', 'earType', 'tailType', 'distinctiveMark',
           'vaccinated', 'sterilized', 'health', 'foundationId', 'location',
@@ -518,9 +533,10 @@ service cloud.firestore {
         && hasRequiredFields(['name', 'type', 'vaccinated', 'sterilized', 'foundationId', 'location', 'createdByUid', 'status', 'createdAt'])
         && isValidString(data.name, 1, 100)
         && isValidAnimalType(data.type)
+        && isValidOptionalString(data, 'otherAnimalType', 100)
         && isValidOptionalString(data, 'breed', 100)
         && isValidOptionalString(data, 'age', 50)
-        && isValidOptionalString(data, 'sex', 30)
+        && isValidOptionalString(data, 'sex', 100)
         && isValidOptionalString(data, 'animalId', 300)
         && isValidOptionalString(data, 'bodySize', 300)
         && isValidOptionalString(data, 'coatColor', 300)
@@ -587,7 +603,7 @@ service cloud.firestore {
 
     function isValidUserPet(data) {
       return hasOnlyAllowedFields([
-          'petCode', 'name', 'type', 'breed', 'microchipNo',
+          'petCode', 'name', 'type', 'otherAnimalType', 'breed', 'microchipNo',
           'physicalFeatures', 'color', 'age', 'sex',
           'bodySize', 'coatColor', 'pattern', 'furLength',
           'earType', 'tailType', 'distinctiveMark', 'ownerName',
@@ -597,12 +613,13 @@ service cloud.firestore {
         && isValidString(data.petCode, 1, 60)
         && isValidString(data.name, 1, 100)
         && isValidAnimalType(data.type)
+        && isValidOptionalString(data, 'otherAnimalType', 100)
         && isValidOptionalString(data, 'breed', 100)
         && isValidOptionalString(data, 'microchipNo', 100)
         && isValidOptionalString(data, 'physicalFeatures', 1000)
         && isValidOptionalString(data, 'color', 100)
         && isValidOptionalString(data, 'age', 50)
-        && isValidOptionalString(data, 'sex', 30)
+        && isValidOptionalString(data, 'sex', 100)
         && isValidOptionalString(data, 'bodySize', 300)
         && isValidOptionalString(data, 'coatColor', 300)
         && isValidOptionalString(data, 'pattern', 300)
@@ -698,7 +715,7 @@ service cloud.firestore {
           || (resource.data.reportedByUid == request.auth.uid
               && areImmutableFieldsUnchanged(['reportedByUid', 'reportedAt', 'isSample']))
           || (isFoundation()
-              && areImmutableFieldsUnchanged(['reportedByUid', 'reportedAt', 'reportedByName', 'location', 'type', 'description', 'imageUrl', 'imageUrls', 'isSample']))
+              && areImmutableFieldsUnchanged(['reportedByUid', 'reportedAt', 'reportedByName', 'location', 'type', 'otherAnimalType', 'description', 'imageUrl', 'imageUrls', 'isSample']))
           || isValidStrayVerificationUpdate()
           || isValidStrayDispatchUpdate()
         );

@@ -58,23 +58,42 @@ class _StrayReportFormState extends State<StrayReportForm> {
   final _map = MapController();
   final _desc = TextEditingController();
   final _symptoms = TextEditingController();
+  final _otherTypeCtrl = TextEditingController();
+  final _otherSexCtrl = TextEditingController();
+  final _ageCtrl = TextEditingController();
+  final _coatColorCtrl = TextEditingController();
+  final _patternCtrl = TextEditingController();
+  final _furLengthCtrl = TextEditingController();
+  final _earTypeCtrl = TextEditingController();
+  final _tailTypeCtrl = TextEditingController();
   bool _mapReady = false;
 
   late LatLng _pin = _store.userLocation;
   bool _pinConfirmed = false;
   AnimalType _type = AnimalType.dog;
-  String _sex = 'ไม่ระบุ';
+  String _sexChip = '';
   String _bodySize = '';
-  String _coatColor = '';
-  String _pattern = '';
+  bool _ageUnknown = false;
   StrayStatus? _status;
   List<Uint8List> _images = [];
   bool _saving = false;
 
   @override
   void dispose() {
-    _desc.dispose();
-    _symptoms.dispose();
+    for (final c in [
+      _desc,
+      _symptoms,
+      _otherTypeCtrl,
+      _otherSexCtrl,
+      _ageCtrl,
+      _coatColorCtrl,
+      _patternCtrl,
+      _furLengthCtrl,
+      _earTypeCtrl,
+      _tailTypeCtrl,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -91,18 +110,29 @@ class _StrayReportFormState extends State<StrayReportForm> {
   }
 
   void _reset() {
+    for (final c in [
+      _desc,
+      _symptoms,
+      _otherTypeCtrl,
+      _otherSexCtrl,
+      _ageCtrl,
+      _coatColorCtrl,
+      _patternCtrl,
+      _furLengthCtrl,
+      _earTypeCtrl,
+      _tailTypeCtrl,
+    ]) {
+      c.clear();
+    }
     setState(() {
       _pin = _store.userLocation;
       _pinConfirmed = false;
       _type = AnimalType.dog;
-      _sex = 'ไม่ระบุ';
+      _sexChip = '';
       _bodySize = '';
-      _coatColor = '';
-      _pattern = '';
+      _ageUnknown = false;
       _status = null;
       _images = [];
-      _desc.clear();
-      _symptoms.clear();
     });
   }
 
@@ -131,12 +161,19 @@ class _StrayReportFormState extends State<StrayReportForm> {
     final err = await _store.addStray(StrayReport(
       id: _store.newId('s'),
       type: _type,
+      otherAnimalType:
+          _type == AnimalType.other ? _otherTypeCtrl.text.trim() : '',
       description: _desc.text.trim(),
       symptoms: _symptoms.text.trim(),
-      sex: _sex,
+      age: AgeInputRow.resolve(_ageUnknown, _ageCtrl.text),
+      sex: SexSelector.resolve(_sexChip, _otherSexCtrl.text,
+          emptyFallback: 'ไม่ระบุ'),
       bodySize: _bodySize,
-      coatColor: _coatColor,
-      pattern: _pattern,
+      coatColor: _coatColorCtrl.text.trim(),
+      pattern: _patternCtrl.text.trim(),
+      furLength: _furLengthCtrl.text.trim(),
+      earType: _earTypeCtrl.text.trim(),
+      tailType: _tailTypeCtrl.text.trim(),
       status: _status!,
       location: _pin,
       reportedAt: DateTime.now(),
@@ -288,48 +325,108 @@ class _StrayReportFormState extends State<StrayReportForm> {
           label: 'ถ่ายรูป / อัปโหลดรูปภาพสัตว์ (ได้สูงสุด 5 รูป)',
           onChanged: (list) => setState(() => _images = list),
         ),
-        const FieldLabel('ประเภท'),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final t in AnimalType.values)
-              ChoiceChip(
-                label: Text(t.label),
-                selected: _type == t,
-                onSelected: (_) => setState(() => _type = t),
-              ),
-          ],
+        const FieldLabel('ประเภทสัตว์'),
+        AnimalTypeSelector(
+          selected: _type,
+          otherController: _otherTypeCtrl,
+          onChanged: (t) => setState(() {
+            if (t != null) _type = t;
+            if (_type != AnimalType.other) _otherTypeCtrl.clear();
+          }),
         ),
-        const FieldLabel('สีขน / ขนาด / เพศ (ช่วยกรองและจับคู่ข้อมูล)'),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final c in AnimalIdentityOptions.coatColors)
-              ChoiceChip(
-                label: Text(c, style: const TextStyle(fontSize: 12)),
-                selected: _coatColor == c,
-                onSelected: (v) => setState(() => _coatColor = v ? c : ''),
-              ),
-          ],
+        const FieldLabel('เพศ'),
+        SexSelector(
+          selected: _sexChip,
+          allowDeselect: true,
+          otherController: _otherSexCtrl,
+          onChanged: (v) => setState(() {
+            _sexChip = v;
+            if (v != 'อื่น ๆ') _otherSexCtrl.clear();
+          }),
+        ),
+        const FieldLabel('ขนาดลำตัว'),
+        BodySizeSelector(
+          selected: _bodySize,
+          allowDeselect: true,
+          onChanged: (v) => setState(() => _bodySize = v),
+        ),
+        const FieldLabel('อายุ (โดยประมาณ)'),
+        AgeInputRow(
+          controller: _ageCtrl,
+          isUnknown: _ageUnknown,
+          onUnknownChanged: (v) => setState(() => _ageUnknown = v),
+        ),
+        const FieldLabel('สีขน'),
+        TextField(
+          controller: _coatColorCtrl,
+          decoration: const InputDecoration(
+            hintText: 'พิมพ์สีขน เช่น น้ำตาลเข้ม, ขาว-ดำ, ส้มสลิด',
+          ),
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text(
+            'ลักษณะเพิ่มเติม (ลวดลาย / ขน / หู / หาง)',
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
           children: [
-            for (final sz in AnimalIdentityOptions.bodySizes)
-              ChoiceChip(
-                label: Text('ขนาด$sz', style: const TextStyle(fontSize: 12)),
-                selected: _bodySize == sz,
-                onSelected: (v) => setState(() => _bodySize = v ? sz : ''),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('ลวดลาย',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _patternCtrl,
+              decoration: const InputDecoration(
+                hintText: 'เช่น สีล้วน, ลายจุด, ลายเสือ, ถุงเท้าขาว',
+                isDense: true,
               ),
-            for (final sx in const ['ผู้', 'เมีย'])
-              ChoiceChip(
-                label: Text('เพศ$sx', style: const TextStyle(fontSize: 12)),
-                selected: _sex == sx,
-                onSelected: (v) => setState(() => _sex = v ? sx : 'ไม่ระบุ'),
+            ),
+            const SizedBox(height: 10),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('ความยาวขน',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _furLengthCtrl,
+              decoration: const InputDecoration(
+                hintText: 'เช่น ขนสั้น, ขนยาวฟู, ขนหยิก',
+                isDense: true,
               ),
+            ),
+            const SizedBox(height: 10),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('ลักษณะหู',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _earTypeCtrl,
+              decoration: const InputDecoration(
+                hintText: 'เช่น หูตั้ง, หูพับ, หูตก, หูแหว่ง',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('ลักษณะหาง',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _tailTypeCtrl,
+              decoration: const InputDecoration(
+                hintText: 'เช่น หางยาวตรง, หางม้วน, หางกุด',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
           ],
         ),
         const FieldLabel('ลักษณะเด่น *'),

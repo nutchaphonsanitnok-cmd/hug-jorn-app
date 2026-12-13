@@ -20,12 +20,15 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _breed = TextEditingController();
+  final _otherTypeCtrl = TextEditingController();
+  final _otherSexCtrl = TextEditingController();
   final _age = TextEditingController();
+  final _coatColorCtrl = TextEditingController();
   final _health = TextEditingController();
   AnimalType _type = AnimalType.dog;
-  String? _sex;
+  String _sexChip = '';
   String _bodySize = 'กลาง';
-  String _coatColor = '';
+  bool _ageUnknown = false;
   bool _vaccinated = false;
   bool _sterilized = false;
   List<Uint8List> _images = [];
@@ -41,7 +44,15 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _breed, _age, _health]) {
+    for (final c in [
+      _name,
+      _breed,
+      _otherTypeCtrl,
+      _otherSexCtrl,
+      _age,
+      _coatColorCtrl,
+      _health,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -54,7 +65,9 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
     final valid = _formKey.currentState!.validate();
     final errors = <String>[
       if (_images.isEmpty) 'อัปโหลดรูปภาพอย่างน้อย 1 รูป',
-      if (_sex == null) 'เลือกเพศ',
+      if (_sexChip.isEmpty) 'เลือกเพศ',
+      if (!_ageUnknown && _age.text.trim().isEmpty)
+        'ระบุอายุโดยประมาณ หรือกด "ไม่ทราบ"',
       if (_foundationId == null) 'เลือกมูลนิธิ',
     ];
     if (errors.isNotEmpty) {
@@ -69,11 +82,13 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
       id: _store.newId('a'),
       name: _name.text.trim(),
       type: _type,
+      otherAnimalType:
+          _type == AnimalType.other ? _otherTypeCtrl.text.trim() : '',
       breed: _breed.text.trim(),
-      age: _age.text.trim(),
-      sex: _sex!,
+      age: AgeInputRow.resolve(_ageUnknown, _age.text, emptyFallback: 'ไม่ทราบ'),
+      sex: SexSelector.resolve(_sexChip, _otherSexCtrl.text),
       bodySize: _bodySize,
-      coatColor: _coatColor,
+      coatColor: _coatColorCtrl.text.trim(),
       vaccinated: _vaccinated,
       sterilized: _sterilized,
       health: _health.text.trim(),
@@ -136,64 +151,44 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
                   ),
                   const FieldLabel('ชื่อสัตว์ *'),
                   TextFormField(controller: _name, validator: _required),
-                  const FieldLabel('ประเภท'),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final t in AnimalType.values)
-                        ChoiceChip(
-                          label: Text(t.label),
-                          selected: _type == t,
-                          onSelected: (_) => setState(() => _type = t),
-                        ),
-                    ],
+                  const FieldLabel('ประเภทสัตว์'),
+                  AnimalTypeSelector(
+                    selected: _type,
+                    otherController: _otherTypeCtrl,
+                    onChanged: (t) => setState(() {
+                      if (t != null) _type = t;
+                      if (_type != AnimalType.other) _otherTypeCtrl.clear();
+                    }),
                   ),
                   const FieldLabel('สายพันธุ์ *'),
                   TextFormField(controller: _breed, validator: _required),
-                  const FieldLabel('อายุ *'),
-                  TextFormField(
+                  const FieldLabel('อายุ (โดยประมาณ) *'),
+                  AgeInputRow(
                     controller: _age,
-                    validator: _required,
-                    decoration:
-                        const InputDecoration(hintText: 'เช่น 1 ปี, 6 เดือน'),
+                    isUnknown: _ageUnknown,
+                    onUnknownChanged: (v) => setState(() => _ageUnknown = v),
                   ),
                   const FieldLabel('เพศ *'),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final s in ['ผู้', 'เมีย'])
-                        ChoiceChip(
-                          label: Text(s),
-                          selected: _sex == s,
-                          onSelected: (_) => setState(() => _sex = s),
-                        ),
-                    ],
+                  SexSelector(
+                    selected: _sexChip,
+                    otherController: _otherSexCtrl,
+                    onChanged: (v) => setState(() {
+                      _sexChip = v;
+                      if (v != 'อื่น ๆ') _otherSexCtrl.clear();
+                    }),
                   ),
-                  const FieldLabel('ขนาดลำตัวและสีขน (ช่วยกรองหาบ้าน)'),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final sz in AnimalIdentityOptions.bodySizes)
-                        ChoiceChip(
-                          label: Text('ขนาด$sz'),
-                          selected: _bodySize == sz,
-                          onSelected: (_) => setState(() => _bodySize = sz),
-                        ),
-                    ],
+                  const FieldLabel('ขนาดลำตัว'),
+                  BodySizeSelector(
+                    selected: _bodySize,
+                    allowDeselect: false,
+                    onChanged: (v) => setState(() => _bodySize = v),
                   ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final c in AnimalIdentityOptions.coatColors)
-                        ChoiceChip(
-                          label: Text(c, style: const TextStyle(fontSize: 12)),
-                          selected: _coatColor == c,
-                          onSelected: (v) =>
-                              setState(() => _coatColor = v ? c : ''),
-                        ),
-                    ],
+                  const FieldLabel('สีขน'),
+                  TextField(
+                    controller: _coatColorCtrl,
+                    decoration: const InputDecoration(
+                      hintText: 'พิมพ์สีขน เช่น น้ำตาลเข้ม, ขาว-ดำ, ส้มสลิด',
+                    ),
                   ),
                   const FieldLabel('ข้อมูลสุขภาพ'),
                   SwitchListTile(

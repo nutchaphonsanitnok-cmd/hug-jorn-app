@@ -374,7 +374,7 @@ class _UserPetMockupCard extends StatelessWidget {
                           imageUrls: pet.allImageUrls,
                           title: pet.name,
                           subtitle:
-                              'Animal ID: ${pet.petCode} · ${pet.type.label} (${pet.breed})',
+                              'Animal ID: ${pet.petCode} · ${pet.typeLabel} (${pet.breed})',
                           badges: [
                             if (pet.sex.isNotEmpty) 'เพศ${pet.sex}',
                             if (pet.coatColor.isNotEmpty) 'สี${pet.coatColor}',
@@ -457,7 +457,7 @@ class _UserPetMockupCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          _kv('ชนิด', '${pet.type.label} (${pet.breed})'),
+          _kv('ชนิด', '${pet.typeLabel} (${pet.breed})'),
           _kv('สี', pet.coatColor.isEmpty ? 'ไม่ระบุ' : pet.coatColor),
           _kv('เลขไมโครชิป', pet.microchipNo),
           const SizedBox(height: 12),

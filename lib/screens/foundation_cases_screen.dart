@@ -305,7 +305,7 @@ class _FoundationCaseCard extends StatelessWidget {
       subtitle:
           'ห่าง $dist · แจ้งเมื่อ ${timeAgo(report.reportedAt)} · ยืนยัน ${report.confirmCount} ครั้ง',
       badges: [
-        report.type.label,
+        report.typeLabel,
         report.status.label,
         report.caseStatusLabel,
         if (report.assignedFoundationName.isNotEmpty)
@@ -347,7 +347,7 @@ class _FoundationCaseCard extends StatelessWidget {
               subtitle:
                   'ห่าง $dist · แจ้งเมื่อ ${timeAgo(report.reportedAt)} · ยืนยัน ${report.confirmCount} ครั้ง',
               badges: [
-                report.type.label,
+                report.typeLabel,
                 report.status.label,
                 report.caseStatusLabel,
               ],

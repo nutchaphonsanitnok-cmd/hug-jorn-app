@@ -1312,7 +1312,7 @@ class _StrayCard extends StatelessWidget {
                               subtitle:
                                   'ห่าง ${formatDistance(dist)} · ${timeAgo(report.reportedAt)}',
                               badges: [
-                                report.type.label,
+                                report.typeLabel,
                                 report.status.label,
                                 report.caseStatusLabel,
                               ],
@@ -1662,9 +1662,10 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                     subtitle:
                         'ห่าง ${formatDistance(store.distanceTo(current.location))} · แจ้งเมื่อ ${timeAgo(current.reportedAt)}',
                     badges: [
-                      current.type.label,
+                      current.typeLabel,
                       current.status.label,
                       current.caseStatusLabel,
+                      if (current.age.isNotEmpty) 'อายุ: ${current.age}',
                       if (current.coatColor.isNotEmpty) 'สี${current.coatColor}',
                       if (current.bodySize.isNotEmpty) 'ขนาด${current.bodySize}',
                     ],
@@ -1682,7 +1683,7 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                           fontSize: 20, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   Wrap(spacing: 6, runSpacing: 6, children: [
-                    TagChip(current.type.label),
+                    TagChip(current.typeLabel),
                     TagChip(current.status.label,
                         color: pinColor(current.status).withValues(alpha: 0.25)),
                     TagChip(
@@ -1693,6 +1694,8 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                     ),
                     TagChip(
                         'ห่าง ${formatDistance(store.distanceTo(current.location))}'),
+                    if (current.age.isNotEmpty)
+                      TagChip('อายุ: ${current.age}', color: AppColors.beige),
                     if (current.coatColor.isNotEmpty)
                       TagChip('สี${current.coatColor}',
                           color: AppColors.yellow),
@@ -1700,8 +1703,28 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                       TagChip('ขนาด${current.bodySize}',
                           color: const Color(0xFFD6E8ED)),
                     if (current.sex.isNotEmpty && current.sex != 'ไม่ระบุ')
-                      TagChip('เพศ${current.sex}', color: AppColors.beige),
+                      TagChip(
+                        current.sex == 'ผู้' || current.sex == 'เมีย'
+                            ? 'เพศ${current.sex}'
+                            : current.sex,
+                        color: AppColors.beige,
+                      ),
                   ]),
+                  if (current.pattern.isNotEmpty ||
+                      current.furLength.isNotEmpty ||
+                      current.earType.isNotEmpty ||
+                      current.tailType.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'ลักษณะเพิ่มเติม: ${[
+                        if (current.pattern.isNotEmpty) current.pattern,
+                        if (current.furLength.isNotEmpty) current.furLength,
+                        if (current.earType.isNotEmpty) current.earType,
+                        if (current.tailType.isNotEmpty) current.tailType,
+                      ].join(' · ')}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ],
                   if (current.symptoms.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Text('อาการเบื้องต้น: ${current.symptoms}'),

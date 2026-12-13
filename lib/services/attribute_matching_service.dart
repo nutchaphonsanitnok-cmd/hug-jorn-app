@@ -20,6 +20,8 @@ extension FilterLogicModeLabel on FilterLogicMode {
 class AnimalAttributes {
   const AnimalAttributes({
     this.type,
+    this.otherAnimalType = '',
+    this.age = '',
     this.sex = '',
     this.bodySize = '',
     this.coatColor = '',
@@ -30,6 +32,8 @@ class AnimalAttributes {
   });
 
   final AnimalType? type;
+  final String otherAnimalType;
+  final String age;
   final String sex;
   final String bodySize;
   final String coatColor;
@@ -40,6 +44,8 @@ class AnimalAttributes {
 
   factory AnimalAttributes.fromLostPet(LostPet p) => AnimalAttributes(
         type: p.type,
+        otherAnimalType: p.otherAnimalType,
+        age: p.age,
         sex: p.sex,
         bodySize: p.bodySize,
         coatColor: p.coatColor.isNotEmpty
@@ -53,6 +59,8 @@ class AnimalAttributes {
 
   factory AnimalAttributes.fromAdoptionPet(AdoptionPet p) => AnimalAttributes(
         type: p.type,
+        otherAnimalType: p.otherAnimalType,
+        age: p.age,
         sex: p.sex,
         bodySize: p.bodySize,
         coatColor: p.coatColor.isNotEmpty
@@ -66,12 +74,17 @@ class AnimalAttributes {
 
   factory AnimalAttributes.fromStrayReport(StrayReport r) => AnimalAttributes(
         type: r.type,
+        otherAnimalType: r.otherAnimalType,
+        age: r.age,
         sex: r.sex,
         bodySize: r.bodySize,
         coatColor: r.coatColor.isNotEmpty
             ? r.coatColor
             : _inferColorFromText(r.description),
         pattern: r.pattern,
+        furLength: r.furLength,
+        earType: r.earType,
+        tailType: r.tailType,
       );
 
   static String _inferColorFromText(String text) {
@@ -85,6 +98,8 @@ class AnimalAttributes {
 
   bool get hasAnyAttribute =>
       type != null ||
+      _isKnown(otherAnimalType) ||
+      _isKnown(age) ||
       _isKnown(sex) ||
       _isKnown(bodySize) ||
       _isKnown(coatColor) ||
@@ -172,7 +187,7 @@ class AttributeFilter {
       if (!_isKnown(item.sex)) {
         checks.add(allowIncompleteData);
       } else {
-        checks.add(item.sex == sex);
+        checks.add(_textMatches(sex, item.sex));
       }
     }
     if (_isKnown(bodySize)) {
@@ -186,14 +201,14 @@ class AttributeFilter {
       if (!_isKnown(item.coatColor)) {
         checks.add(allowIncompleteData);
       } else {
-        checks.add(coatColors.contains(item.coatColor));
+        checks.add(coatColors.any((c) => _textMatches(c, item.coatColor)));
       }
     }
     if (_isKnown(pattern)) {
       if (!_isKnown(item.pattern)) {
         checks.add(allowIncompleteData);
       } else {
-        checks.add(item.pattern == pattern);
+        checks.add(_textMatches(pattern, item.pattern));
       }
     }
     if (vaccinatedOnly) {
@@ -263,7 +278,7 @@ class AttributeMatchingService {
       if (!_isKnown(qVal) || !_isKnown(cVal)) return;
       comparedCount++;
       totalWeight += weight;
-      final isMatch = qVal!.trim() == cVal!.trim();
+      final isMatch = _textMatches(qVal!, cVal!);
       if (isMatch) {
         weightedMatches += weight; // ตรงกันให้ค่า 1 * weight
         matchedCount++;
@@ -276,7 +291,16 @@ class AttributeMatchingService {
       qVal: query.type?.name,
       cVal: candidate.type?.name,
       weight: 0.25,
-      displayValue: query.type?.label,
+      displayValue: query.type == AnimalType.other &&
+              _isKnown(query.otherAnimalType)
+          ? query.otherAnimalType
+          : query.type?.label,
+    );
+    eval(
+      label: 'ชนิดสัตว์',
+      qVal: query.otherAnimalType,
+      cVal: candidate.otherAnimalType,
+      weight: 0.15,
     );
     eval(
       label: 'สีขน',
@@ -295,6 +319,12 @@ class AttributeMatchingService {
       qVal: query.sex,
       cVal: candidate.sex,
       weight: 0.10,
+    );
+    eval(
+      label: 'อายุ',
+      qVal: query.age,
+      cVal: candidate.age,
+      weight: 0.08,
     );
     eval(
       label: 'ลวดลาย',
@@ -335,4 +365,12 @@ bool _isKnown(String? value) {
   if (value == null) return false;
   final v = value.trim();
   return v.isNotEmpty && v != 'ไม่ระบุ' && v != 'ไม่ทราบ';
+}
+
+bool _textMatches(String query, String candidate) {
+  final q = query.trim().toLowerCase();
+  final c = candidate.trim().toLowerCase();
+  if (q.isEmpty || c.isEmpty) return false;
+  if (q == c) return true;
+  return c.contains(q) || q.contains(c);
 }

@@ -1215,3 +1215,242 @@ class MultiImagePickBox extends StatelessWidget {
     );
   }
 }
+
+/// ตัวเลือกประเภทสัตว์ (สุนัข / แมว / อื่น ๆ พร้อมช่องพิมพ์ระบุเมื่อเลือก "อื่น ๆ")
+class AnimalTypeSelector extends StatelessWidget {
+  const AnimalTypeSelector({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+    required this.otherController,
+    this.allowDeselect = false,
+    this.selectedColor,
+    this.otherHint = 'ระบุประเภทสัตว์ เช่น กระต่าย, นก, เต่า',
+  });
+
+  final AnimalType? selected;
+  final ValueChanged<AnimalType?> onChanged;
+  final TextEditingController otherController;
+  final bool allowDeselect;
+  final Color? selectedColor;
+  final String otherHint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final t in AnimalType.values)
+              ChoiceChip(
+                label: Text(t.label, style: const TextStyle(fontSize: 12.5)),
+                selected: selected == t,
+                selectedColor: selectedColor,
+                onSelected: (v) {
+                  if (!v && allowDeselect) {
+                    onChanged(null);
+                  } else {
+                    onChanged(t);
+                  }
+                },
+              ),
+          ],
+        ),
+        if (selected == AnimalType.other) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: otherController,
+            decoration: InputDecoration(
+              hintText: otherHint,
+              isDense: true,
+              prefixIcon: const Icon(Icons.edit_outlined, size: 18),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// ตัวเลือกเพศ (แยกจากขนาดชัดเจน: ผู้ / เมีย / อื่น ๆ พร้อมช่องพิมพ์ระบุเมื่อเลือก "อื่น ๆ")
+class SexSelector extends StatelessWidget {
+  const SexSelector({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+    required this.otherController,
+    this.allowDeselect = false,
+    this.selectedColor,
+    this.otherHint = 'ระบุเพิ่มเติม เช่น ไม่ทราบเพศ, ทำหมันแล้ว',
+  });
+
+  /// ค่าในกลุ่มชิป: '', 'ผู้', 'เมีย', หรือ 'อื่น ๆ'
+  final String selected;
+  final ValueChanged<String> onChanged;
+  final TextEditingController otherController;
+  final bool allowDeselect;
+  final Color? selectedColor;
+  final String otherHint;
+
+  /// แยกค่าที่เก็บในฐานข้อมูลออกเป็น (chipSelection, otherText)
+  static ({String chip, String otherText}) split(String raw,
+      {bool defaultEmpty = false}) {
+    final v = raw.trim();
+    if (v.isEmpty) {
+      return (chip: defaultEmpty ? '' : 'อื่น ๆ', otherText: '');
+    }
+    if (v == 'ผู้' || v == 'เมีย') {
+      return (chip: v, otherText: '');
+    }
+    if (v == 'อื่น ๆ' || v == 'ไม่ระบุ') {
+      return (chip: defaultEmpty ? '' : 'อื่น ๆ', otherText: '');
+    }
+    return (chip: 'อื่น ๆ', otherText: v);
+  }
+
+  /// แปลงค่าที่เลือก + ข้อความช่อง "อื่น ๆ" ให้เป็นค่าสำหรับบันทึกหรือค้นหา
+  static String resolve(String chip, String otherText,
+      {String emptyFallback = ''}) {
+    if (chip.isEmpty) return emptyFallback;
+    if (chip == 'ผู้' || chip == 'เมีย') return chip;
+    final custom = otherText.trim();
+    return custom.isNotEmpty ? custom : 'อื่น ๆ';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final sx in AnimalIdentityOptions.sexes)
+              ChoiceChip(
+                label: Text(
+                  sx == 'อื่น ๆ' ? 'อื่น ๆ' : 'เพศ$sx',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                selected: selected == sx,
+                selectedColor: selectedColor,
+                onSelected: (v) {
+                  if (!v && allowDeselect) {
+                    onChanged('');
+                  } else {
+                    onChanged(sx);
+                  }
+                },
+              ),
+          ],
+        ),
+        if (selected == 'อื่น ๆ') ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: otherController,
+            decoration: InputDecoration(
+              hintText: otherHint,
+              isDense: true,
+              prefixIcon: const Icon(Icons.edit_outlined, size: 18),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// ตัวเลือกขนาดลำตัว (แยกหมวดจากเพศชัดเจน: เล็ก / กลาง / ใหญ่)
+class BodySizeSelector extends StatelessWidget {
+  const BodySizeSelector({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+    this.allowDeselect = true,
+    this.selectedColor,
+  });
+
+  final String selected;
+  final ValueChanged<String> onChanged;
+  final bool allowDeselect;
+  final Color? selectedColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        for (final sz in AnimalIdentityOptions.bodySizes)
+          ChoiceChip(
+            label: Text('ขนาด$sz', style: const TextStyle(fontSize: 12.5)),
+            selected: selected == sz,
+            selectedColor: selectedColor,
+            onSelected: (v) {
+              if (!v && allowDeselect) {
+                onChanged('');
+              } else {
+                onChanged(sz);
+              }
+            },
+          ),
+      ],
+    );
+  }
+}
+
+/// ช่องกรอกอายุ (โดยประมาณ) พร้อมปุ่มกด "ไม่ทราบ"
+class AgeInputRow extends StatelessWidget {
+  const AgeInputRow({
+    super.key,
+    required this.controller,
+    required this.isUnknown,
+    required this.onUnknownChanged,
+    this.hintText = 'เช่น 6 เดือน, 2 ปี, ลูกสัตว์',
+  });
+
+  final TextEditingController controller;
+  final bool isUnknown;
+  final ValueChanged<bool> onUnknownChanged;
+  final String hintText;
+
+  static String resolve(bool isUnknown, String text,
+      {String emptyFallback = ''}) {
+    if (isUnknown) return 'ไม่ทราบ';
+    final clean = text.trim();
+    return clean.isEmpty ? emptyFallback : clean;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: TextField(
+            controller: controller,
+            enabled: !isUnknown,
+            decoration: InputDecoration(
+              hintText: isUnknown ? 'ไม่ทราบอายุ' : hintText,
+              isDense: true,
+              prefixIcon: const Icon(Icons.cake_outlined, size: 18),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilterChip(
+          selected: isUnknown,
+          selectedColor: AppColors.yellow,
+          label: const Text('ไม่ทราบ', style: TextStyle(fontSize: 12.5)),
+          onSelected: (v) {
+            if (v) controller.clear();
+            onUnknownChanged(v);
+          },
+        ),
+      ],
+    );
+  }
+}

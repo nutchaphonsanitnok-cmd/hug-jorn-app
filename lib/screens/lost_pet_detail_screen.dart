@@ -26,7 +26,9 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
 
   String _formatAge(String raw) {
     final clean = raw.trim();
-    if (clean.isEmpty || clean == 'ไม่ระบุ') return 'ไม่ระบุ';
+    if (clean.isEmpty || clean == 'ไม่ระบุ' || clean == 'ไม่ทราบ') {
+      return clean == 'ไม่ทราบ' ? 'ไม่ทราบ' : 'ไม่ระบุ';
+    }
     if (clean.contains('ปี') ||
         clean.contains('เดือน') ||
         clean.contains('สัปดาห์') ||
@@ -57,7 +59,7 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
 
   Future<void> _shareAnnouncement(BuildContext context) async {
     final text = '🐾 ประกาศตามหาสัตว์หาย (HUG JORN)\n'
-        'ชื่อ: ${pet.name} (${pet.type.label} / ${pet.breed})\n'
+        'ชื่อ: ${pet.name} (${pet.typeLabel} / ${pet.breed})\n'
         'อายุ: ${_formatAge(pet.age)} | โรคประจำตัว: ${pet.disease}\n'
         'หายเมื่อ: ${thaiDate(pet.lostAt)}\n'
         'สถานที่พบล่าสุด: ${pet.lastSeenPlace}\n'
@@ -202,7 +204,7 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
                       radius: 16,
                       title: current.name,
                       subtitle:
-                          '${current.type.label} · ${current.breed} · หายเมื่อ ${thaiDate(current.lostAt)}',
+                          '${current.typeLabel} · ${current.breed} · หายเมื่อ ${thaiDate(current.lostAt)}',
                       badges: [
                         current.statusLabel,
                         if (current.animalId.isNotEmpty)
@@ -264,7 +266,7 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
                     _infoRow(
                       icon: Icons.category_outlined,
                       label: 'ประเภท',
-                      value: current.type.label,
+                      value: current.typeLabel,
                     ),
                     const SizedBox(height: 12),
                     _infoRow(

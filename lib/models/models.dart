@@ -82,7 +82,7 @@ extension StrayStatusLabel on StrayStatus {
 /// ตัวเลือกคุณลักษณะทางกายภาพมาตรฐานสำหรับระบบระบุอัตลักษณ์ (บทที่ 2.4)
 /// และการกรองข้อมูล / Overlap Similarity (บทที่ 2.5)
 class AnimalIdentityOptions {
-  static const List<String> sexes = ['ผู้', 'เมีย', 'ไม่ระบุ'];
+  static const List<String> sexes = ['ผู้', 'เมีย', 'อื่น ๆ'];
   static const List<String> bodySizes = ['เล็ก', 'กลาง', 'ใหญ่'];
   static const List<String> coatColors = [
     'น้ำตาล',
@@ -149,11 +149,16 @@ class StrayReport {
     required this.location,
     required this.reportedAt,
     this.symptoms = '',
+    this.otherAnimalType = '',
     this.animalId = '',
+    this.age = '',
     this.sex = 'ไม่ระบุ',
     this.bodySize = '',
     this.coatColor = '',
     this.pattern = '',
+    this.furLength = '',
+    this.earType = '',
+    this.tailType = '',
     this.caseStatus = 'open', // 'open' | 'in_progress' | 'helped'
     this.confirmCount = 1,
     this.lastVerifiedAt,
@@ -181,11 +186,16 @@ class StrayReport {
   final DateTime reportedAt;
 
   // คุณลักษณะทางกายภาพสำหรับ Attribute Filtering & Overlap Measure
+  final String otherAnimalType;
   final String animalId;
+  final String age;
   final String sex;
   final String bodySize;
   final String coatColor;
   final String pattern;
+  final String furLength;
+  final String earType;
+  final String tailType;
 
   // Crowdsourcing Verification & Case Progress
   final String caseStatus; // 'open' | 'in_progress' | 'helped'
@@ -226,7 +236,12 @@ class StrayReport {
     return const [];
   }
 
-  String get title => 'พบ${type.label}$description';
+  String get typeLabel =>
+      type == AnimalType.other && otherAnimalType.trim().isNotEmpty
+          ? otherAnimalType.trim()
+          : type.label;
+
+  String get title => 'พบ$typeLabel$description';
 
   String get caseStatusLabel => switch (caseStatus) {
         'in_progress' => 'กำลังเข้าช่วยเหลือ',
@@ -236,16 +251,21 @@ class StrayReport {
 
   Map<String, dynamic> toMap() => {
         'type': type.name,
+        if (otherAnimalType.isNotEmpty) 'otherAnimalType': otherAnimalType,
         'description': description,
         'symptoms': symptoms,
         'status': status.name,
         'location': GeoPoint(location.latitude, location.longitude),
         'reportedAt': Timestamp.fromDate(reportedAt),
         'animalId': animalId,
+        if (age.isNotEmpty) 'age': age,
         'sex': sex,
         'bodySize': bodySize,
         'coatColor': coatColor,
         'pattern': pattern,
+        if (furLength.isNotEmpty) 'furLength': furLength,
+        if (earType.isNotEmpty) 'earType': earType,
+        if (tailType.isNotEmpty) 'tailType': tailType,
         'caseStatus': caseStatus,
         'confirmCount': confirmCount,
         if (lastVerifiedAt != null)
@@ -272,16 +292,21 @@ class StrayReport {
     return StrayReport(
       id: id,
       type: AnimalTypeLabel.fromName(map['type'] as String?),
+      otherAnimalType: (map['otherAnimalType'] as String?) ?? '',
       description: (map['description'] as String?) ?? '',
       symptoms: (map['symptoms'] as String?) ?? '',
       status: StrayStatusLabel.fromName(map['status'] as String?),
       location: _parseLatLng(map['location']),
       reportedAt: _parseDateTime(map['reportedAt']),
       animalId: (map['animalId'] as String?) ?? '',
+      age: (map['age'] as String?) ?? '',
       sex: (map['sex'] as String?) ?? 'ไม่ระบุ',
       bodySize: (map['bodySize'] as String?) ?? '',
       coatColor: (map['coatColor'] as String?) ?? '',
       pattern: (map['pattern'] as String?) ?? '',
+      furLength: (map['furLength'] as String?) ?? '',
+      earType: (map['earType'] as String?) ?? '',
+      tailType: (map['tailType'] as String?) ?? '',
       caseStatus: (map['caseStatus'] as String?) ?? 'open',
       confirmCount: (map['confirmCount'] as num?)?.toInt() ?? 1,
       lastVerifiedAt: _parseNullableDateTime(map['lastVerifiedAt']),
@@ -313,6 +338,7 @@ class LostPet {
     required this.lostAt,
     required this.lastSeenPlace,
     required this.contact,
+    this.otherAnimalType = '',
     this.age = 'ไม่ระบุ',
     this.disease = 'ไม่มี',
     this.animalId = '',
@@ -338,6 +364,7 @@ class LostPet {
   final String id;
   final String name;
   final AnimalType type;
+  final String otherAnimalType;
   final String breed;
   final DateTime lostAt;
   final String lastSeenPlace;
@@ -368,6 +395,10 @@ class LostPet {
 
   bool get isFound => status == 'found';
   String get statusLabel => isFound ? 'พบตัวแล้ว' : 'กำลังตามหา';
+  String get typeLabel =>
+      type == AnimalType.other && otherAnimalType.trim().isNotEmpty
+          ? otherAnimalType.trim()
+          : type.label;
 
   Uint8List? get primaryImage =>
       image ?? (images.isNotEmpty ? images.first : null);
@@ -390,6 +421,7 @@ class LostPet {
   Map<String, dynamic> toMap() => {
         'name': name,
         'type': type.name,
+        if (otherAnimalType.isNotEmpty) 'otherAnimalType': otherAnimalType,
         'breed': breed,
         'age': age,
         'disease': disease,
@@ -426,6 +458,7 @@ class LostPet {
       id: id,
       name: (map['name'] as String?) ?? '',
       type: AnimalTypeLabel.fromName(map['type'] as String?),
+      otherAnimalType: (map['otherAnimalType'] as String?) ?? '',
       breed: (map['breed'] as String?) ?? '',
       age: (map['age'] as String?) ?? 'ไม่ระบุ',
       disease: (map['disease'] as String?) ?? 'ไม่มี',
@@ -468,6 +501,7 @@ class AdoptionPet {
     required this.health,
     required this.foundationId,
     required this.location,
+    this.otherAnimalType = '',
     this.animalId = '',
     this.bodySize = '',
     this.coatColor = '',
@@ -488,6 +522,7 @@ class AdoptionPet {
   final String id;
   final String name;
   final AnimalType type;
+  final String otherAnimalType;
   final String breed;
   final String age;
   final String sex;
@@ -496,6 +531,11 @@ class AdoptionPet {
   final String health;
   final String foundationId;
   final LatLng location;
+
+  String get typeLabel =>
+      type == AnimalType.other && otherAnimalType.trim().isNotEmpty
+          ? otherAnimalType.trim()
+          : type.label;
 
   // คุณลักษณะทางกายภาพสำหรับ Faceted Search
   final String animalId;
@@ -536,6 +576,7 @@ class AdoptionPet {
   Map<String, dynamic> toMap() => {
         'name': name,
         'type': type.name,
+        if (otherAnimalType.isNotEmpty) 'otherAnimalType': otherAnimalType,
         'breed': breed,
         'age': age,
         'sex': sex,
@@ -569,6 +610,7 @@ class AdoptionPet {
       id: id,
       name: (map['name'] as String?) ?? '',
       type: AnimalTypeLabel.fromName(map['type'] as String?),
+      otherAnimalType: (map['otherAnimalType'] as String?) ?? '',
       breed: (map['breed'] as String?) ?? '',
       age: (map['age'] as String?) ?? '',
       sex: (map['sex'] as String?) ?? 'ไม่ระบุ',
@@ -882,6 +924,7 @@ class UserPet {
     required this.breed,
     required this.microchipNo,
     required this.physicalFeatures,
+    this.otherAnimalType = '',
     this.sex = 'ไม่ระบุ',
     this.age = 'ไม่ระบุ',
     this.bodySize = 'กลาง',
@@ -906,6 +949,7 @@ class UserPet {
   final String petCode; // รหัสประจำตัวสัตว์ เช่น A0127 (คงเดิมเสมอแม้แก้ไขข้อมูล)
   final String name;
   final AnimalType type;
+  final String otherAnimalType;
   final String breed;
   final String sex;
   final String age;
@@ -918,6 +962,11 @@ class UserPet {
   final String distinctiveMark;
   final String microchipNo;
   final String physicalFeatures; // สรุปลักษณะเด่นเพิ่มเติม
+
+  String get typeLabel =>
+      type == AnimalType.other && otherAnimalType.trim().isNotEmpty
+          ? otherAnimalType.trim()
+          : type.label;
   final String ownerUid;
   final String ownerName;
   final Uint8List? image;
@@ -948,6 +997,7 @@ class UserPet {
   UserPet copyWith({
     String? name,
     AnimalType? type,
+    String? otherAnimalType,
     String? breed,
     String? sex,
     String? age,
@@ -972,6 +1022,7 @@ class UserPet {
         petCode: petCode, // คงรหัสประจำตัวเดิมเสมอตามสไลด์บทที่ 2.4
         name: name ?? this.name,
         type: type ?? this.type,
+        otherAnimalType: otherAnimalType ?? this.otherAnimalType,
         breed: breed ?? this.breed,
         sex: sex ?? this.sex,
         age: age ?? this.age,
@@ -998,6 +1049,7 @@ class UserPet {
         'petCode': petCode,
         'name': name,
         'type': type.name,
+        if (otherAnimalType.isNotEmpty) 'otherAnimalType': otherAnimalType,
         'breed': breed,
         'sex': sex,
         'age': age,
@@ -1030,6 +1082,7 @@ class UserPet {
       petCode: (map['petCode'] as String?) ?? '',
       name: (map['name'] as String?) ?? '',
       type: AnimalTypeLabel.fromName(map['type'] as String?),
+      otherAnimalType: (map['otherAnimalType'] as String?) ?? '',
       breed: (map['breed'] as String?) ?? '',
       sex: (map['sex'] as String?) ?? 'ไม่ระบุ',
       age: (map['age'] as String?) ?? 'ไม่ระบุ',

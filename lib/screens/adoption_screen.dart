@@ -25,9 +25,15 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
   AttributeFilter _advancedFilter = const AttributeFilter();
 
   void _openFacetedFilterSheet() {
-    var sex = _advancedFilter.sex;
+    final splitSex = SexSelector.split(_advancedFilter.sex, defaultEmpty: true);
+    var sexChip = splitSex.chip;
+    final otherSexCtrl = TextEditingController(text: splitSex.otherText);
     var bodySize = _advancedFilter.bodySize;
-    final colors = {..._advancedFilter.coatColors};
+    final coatColorCtrl = TextEditingController(
+      text: _advancedFilter.coatColors.isNotEmpty
+          ? _advancedFilter.coatColors.first
+          : '',
+    );
     var vaccinatedOnly = _advancedFilter.vaccinatedOnly;
     var sterilizedOnly = _advancedFilter.sterilizedOnly;
 
@@ -44,7 +50,8 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
             constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(ctx).height * 0.82),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              padding: EdgeInsets.fromLTRB(
+                  20, 16, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -71,49 +78,28 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                     ],
                   ),
                   const FieldLabel('เพศ'),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final sx in const ['ผู้', 'เมีย'])
-                        ChoiceChip(
-                          label: Text('เพศ$sx'),
-                          selected: sex == sx,
-                          onSelected: (v) =>
-                              setSheetState(() => sex = v ? sx : ''),
-                        ),
-                    ],
+                  SexSelector(
+                    selected: sexChip,
+                    allowDeselect: true,
+                    otherController: otherSexCtrl,
+                    onChanged: (v) => setSheetState(() {
+                      sexChip = v;
+                      if (v != 'อื่น ๆ') otherSexCtrl.clear();
+                    }),
                   ),
                   const FieldLabel('ขนาดลำตัว'),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final sz in AnimalIdentityOptions.bodySizes)
-                        ChoiceChip(
-                          label: Text('ขนาด$sz'),
-                          selected: bodySize == sz,
-                          onSelected: (v) =>
-                              setSheetState(() => bodySize = v ? sz : ''),
-                        ),
-                    ],
+                  BodySizeSelector(
+                    selected: bodySize,
+                    allowDeselect: true,
+                    onChanged: (v) => setSheetState(() => bodySize = v),
                   ),
                   const FieldLabel('สีขน'),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final c in AnimalIdentityOptions.coatColors)
-                        FilterChip(
-                          label: Text(c, style: const TextStyle(fontSize: 12)),
-                          selected: colors.contains(c),
-                          onSelected: (v) => setSheetState(() {
-                            if (v) {
-                              colors.add(c);
-                            } else {
-                              colors.remove(c);
-                            }
-                          }),
-                        ),
-                    ],
+                  TextField(
+                    controller: coatColorCtrl,
+                    decoration: const InputDecoration(
+                      hintText: 'พิมพ์สีขนที่ต้องการ เช่น น้ำตาล, ขาว-ดำ, ส้ม',
+                      isDense: true,
+                    ),
                   ),
                   const FieldLabel('สุขภาพ'),
                   Wrap(
@@ -136,11 +122,12 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                   const SizedBox(height: 18),
                   FilledButton(
                     onPressed: () {
+                      final color = coatColorCtrl.text.trim();
                       setState(() {
                         _advancedFilter = AttributeFilter(
-                          sex: sex,
+                          sex: SexSelector.resolve(sexChip, otherSexCtrl.text),
                           bodySize: bodySize,
-                          coatColors: colors,
+                          coatColors: color.isNotEmpty ? {color} : const {},
                           vaccinatedOnly: vaccinatedOnly,
                           sterilizedOnly: sterilizedOnly,
                           allowIncompleteData: true,
@@ -156,7 +143,10 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
           ),
         ),
       ),
-    );
+    ).whenComplete(() {
+      otherSexCtrl.dispose();
+      coatColorCtrl.dispose();
+    });
   }
 
   @override
@@ -294,7 +284,7 @@ class _AdoptionCard extends StatelessWidget {
       imageUrls: pet.allImageUrls,
       title: pet.name,
       subtitle:
-          '${pet.type.label} · ${pet.breed} · ห่าง ${distanceText(pet.location)}',
+          '${pet.typeLabel} · ${pet.breed} · ห่าง ${distanceText(pet.location)}',
       badges: [
         pet.age,
         'เพศ${pet.sex}',
@@ -381,7 +371,7 @@ class _AdoptionCard extends StatelessWidget {
                     ],
                   ),
                   Text(
-                    '${pet.type.label} · ${pet.breed} · ${pet.age}',
+                    '${pet.typeLabel} · ${pet.breed} · ${pet.age}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style:
@@ -498,7 +488,7 @@ class _AdoptionCard extends StatelessWidget {
                   radius: 16,
                   title: pet.name,
                   subtitle:
-                      '${pet.type.label} · ${pet.breed} · ห่าง ${distanceText(pet.location)}',
+                      '${pet.typeLabel} · ${pet.breed} · ห่าง ${distanceText(pet.location)}',
                   badges: [
                     pet.age,
                     'เพศ${pet.sex}',
@@ -513,7 +503,7 @@ class _AdoptionCard extends StatelessWidget {
                 Text(pet.name,
                     style: const TextStyle(
                         fontSize: 22, fontWeight: FontWeight.w700)),
-                Text('${pet.type.label} · ${pet.breed}',
+                Text('${pet.typeLabel} · ${pet.breed}',
                     style: const TextStyle(color: AppColors.muted)),
                 const SizedBox(height: 8),
                 Wrap(spacing: 6, runSpacing: 6, children: _tags(pet)),

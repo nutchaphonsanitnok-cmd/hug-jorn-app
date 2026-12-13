@@ -25,20 +25,23 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _breedCtrl = TextEditingController();
+  final _otherTypeCtrl = TextEditingController();
+  final _otherSexCtrl = TextEditingController();
   final _ageCtrl = TextEditingController();
+  final _coatColorCtrl = TextEditingController();
+  final _patternCtrl = TextEditingController();
+  final _furLengthCtrl = TextEditingController();
+  final _earTypeCtrl = TextEditingController();
+  final _tailTypeCtrl = TextEditingController();
   final _diseaseCtrl = TextEditingController();
   final _markCtrl = TextEditingController();
   final _placeCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
 
   AnimalType _type = AnimalType.dog;
-  String _sex = 'ไม่ระบุ';
+  String _sexChip = 'ผู้';
   String _bodySize = '';
-  String _coatColor = '';
-  String _pattern = '';
-  String _furLength = '';
-  String _earType = '';
-  String _tailType = '';
+  bool _ageUnknown = false;
   String _animalId = '';
   List<String> _preloadedImageUrls = [];
   DateTime _lostAt = DateTime.now();
@@ -57,18 +60,25 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
       _animalId = p.petCode;
       _nameCtrl.text = p.name;
       _breedCtrl.text = p.breed;
-      _ageCtrl.text = p.age == 'ไม่ระบุ' ? '' : p.age;
+      if (p.age == 'ไม่ทราบ' || p.age == 'ไม่ระบุ') {
+        _ageUnknown = true;
+      } else {
+        _ageCtrl.text = p.age;
+      }
       _markCtrl.text = p.distinctiveMark.isNotEmpty
           ? p.distinctiveMark
           : p.physicalFeatures;
       _type = p.type;
-      _sex = p.sex;
+      _otherTypeCtrl.text = p.otherAnimalType;
+      final splitSex = SexSelector.split(p.sex);
+      _sexChip = splitSex.chip;
+      _otherSexCtrl.text = splitSex.otherText;
       _bodySize = p.bodySize;
-      _coatColor = p.coatColor;
-      _pattern = p.pattern;
-      _furLength = p.furLength;
-      _earType = p.earType;
-      _tailType = p.tailType;
+      _coatColorCtrl.text = p.coatColor;
+      _patternCtrl.text = p.pattern;
+      _furLengthCtrl.text = p.furLength;
+      _earTypeCtrl.text = p.earType;
+      _tailTypeCtrl.text = p.tailType;
       _preloadedImageUrls = [...p.allImageUrls];
       _images = [...p.allImages];
     }
@@ -76,13 +86,24 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
-    _breedCtrl.dispose();
-    _ageCtrl.dispose();
-    _diseaseCtrl.dispose();
-    _markCtrl.dispose();
-    _placeCtrl.dispose();
-    _phoneCtrl.dispose();
+    for (final c in [
+      _nameCtrl,
+      _breedCtrl,
+      _otherTypeCtrl,
+      _otherSexCtrl,
+      _ageCtrl,
+      _coatColorCtrl,
+      _patternCtrl,
+      _furLengthCtrl,
+      _earTypeCtrl,
+      _tailTypeCtrl,
+      _diseaseCtrl,
+      _markCtrl,
+      _placeCtrl,
+      _phoneCtrl,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -110,19 +131,23 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
       animalId: _animalId,
       name: _nameCtrl.text.trim(),
       type: _type,
+      otherAnimalType:
+          _type == AnimalType.other ? _otherTypeCtrl.text.trim() : '',
       breed: _breedCtrl.text.trim(),
-      sex: _sex,
+      sex: SexSelector.resolve(_sexChip, _otherSexCtrl.text,
+          emptyFallback: 'ไม่ระบุ'),
       bodySize: _bodySize,
-      coatColor: _coatColor,
-      pattern: _pattern,
-      furLength: _furLength,
-      earType: _earType,
-      tailType: _tailType,
+      coatColor: _coatColorCtrl.text.trim(),
+      pattern: _patternCtrl.text.trim(),
+      furLength: _furLengthCtrl.text.trim(),
+      earType: _earTypeCtrl.text.trim(),
+      tailType: _tailTypeCtrl.text.trim(),
       distinctiveMark: _markCtrl.text.trim(),
       lostAt: _lostAt,
       lastSeenPlace: _placeCtrl.text.trim(),
       contact: _phoneCtrl.text.trim(),
-      age: _ageCtrl.text.trim().isEmpty ? 'ไม่ระบุ' : _ageCtrl.text.trim(),
+      age: AgeInputRow.resolve(_ageUnknown, _ageCtrl.text,
+          emptyFallback: 'ไม่ทราบ'),
       disease:
           _diseaseCtrl.text.trim().isEmpty ? 'ไม่มี' : _diseaseCtrl.text.trim(),
       image: _images.isNotEmpty ? _images.first : null,
@@ -293,17 +318,16 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
 
                       // Field: ประเภทสัตว์
                       _buildFieldLabel('ประเภทสัตว์ *'),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final t in AnimalType.values)
-                            ChoiceChip(
-                              label: Text(t.label),
-                              selected: _type == t,
-                              selectedColor: const Color(0xFFD3E099),
-                              onSelected: (_) => setState(() => _type = t),
-                            ),
-                        ],
+                      AnimalTypeSelector(
+                        selected: _type,
+                        selectedColor: const Color(0xFFD3E099),
+                        otherController: _otherTypeCtrl,
+                        onChanged: (t) => setState(() {
+                          if (t != null) _type = t;
+                          if (_type != AnimalType.other) {
+                            _otherTypeCtrl.clear();
+                          }
+                        }),
                       ),
                       const SizedBox(height: 16),
 
@@ -339,92 +363,72 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
 
                       // ข้อมูลอัตลักษณ์ทางกายภาพ (บทที่ 2.4–2.5)
                       _buildFieldLabel('เพศ'),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final s in AnimalIdentityOptions.sexes)
-                            ChoiceChip(
-                              label: Text(s),
-                              selected: _sex == s,
-                              selectedColor: const Color(0xFFD3E099),
-                              onSelected: (_) => setState(() => _sex = s),
-                            ),
-                        ],
+                      SexSelector(
+                        selected: _sexChip,
+                        selectedColor: const Color(0xFFD3E099),
+                        otherController: _otherSexCtrl,
+                        onChanged: (v) => setState(() {
+                          _sexChip = v;
+                          if (v != 'อื่น ๆ') _otherSexCtrl.clear();
+                        }),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
 
                       _buildFieldLabel('ขนาดลำตัว'),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final sz in AnimalIdentityOptions.bodySizes)
-                            ChoiceChip(
-                              label: Text('ขนาด$sz'),
-                              selected: _bodySize == sz,
-                              selectedColor: const Color(0xFFD3E099),
-                              onSelected: (v) =>
-                                  setState(() => _bodySize = v ? sz : ''),
-                            ),
-                        ],
+                      BodySizeSelector(
+                        selected: _bodySize,
+                        selectedColor: const Color(0xFFD3E099),
+                        onChanged: (v) => setState(() => _bodySize = v),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
+
+                      // Field: อายุ (โดยประมาณ)
+                      _buildFieldLabel('อายุ (โดยประมาณ)'),
+                      AgeInputRow(
+                        controller: _ageCtrl,
+                        isUnknown: _ageUnknown,
+                        onUnknownChanged: (v) =>
+                            setState(() => _ageUnknown = v),
+                      ),
+                      const SizedBox(height: 14),
 
                       _buildFieldLabel('สีขน'),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final c in AnimalIdentityOptions.coatColors)
-                            ChoiceChip(
-                              label:
-                                  Text(c, style: const TextStyle(fontSize: 12)),
-                              selected: _coatColor == c,
-                              selectedColor: const Color(0xFFD3E099),
-                              onSelected: (v) =>
-                                  setState(() => _coatColor = v ? c : ''),
-                            ),
-                        ],
+                      _buildTextField(
+                        controller: _coatColorCtrl,
+                        hintText: 'พิมพ์สีขน เช่น น้ำตาลเข้ม, ขาว-ดำ, ส้มสลิด',
+                        icon: Icons.palette_outlined,
                       ),
                       const SizedBox(height: 12),
 
-                      _buildFieldLabel('ลวดลาย / ความยาวขน / หู / หาง (เพิ่มเติม)'),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final p in AnimalIdentityOptions.patterns)
-                            ChoiceChip(
-                              label:
-                                  Text(p, style: const TextStyle(fontSize: 11.5)),
-                              selected: _pattern == p,
-                              onSelected: (v) =>
-                                  setState(() => _pattern = v ? p : ''),
-                            ),
-                          for (final fl in AnimalIdentityOptions.furLengths)
-                            ChoiceChip(
-                              label: Text(fl,
-                                  style: const TextStyle(fontSize: 11.5)),
-                              selected: _furLength == fl,
-                              onSelected: (v) =>
-                                  setState(() => _furLength = v ? fl : ''),
-                            ),
-                          for (final e in AnimalIdentityOptions.earTypes)
-                            ChoiceChip(
-                              label:
-                                  Text(e, style: const TextStyle(fontSize: 11.5)),
-                              selected: _earType == e,
-                              onSelected: (v) =>
-                                  setState(() => _earType = v ? e : ''),
-                            ),
-                          for (final t in AnimalIdentityOptions.tailTypes)
-                            ChoiceChip(
-                              label:
-                                  Text(t, style: const TextStyle(fontSize: 11.5)),
-                              selected: _tailType == t,
-                              onSelected: (v) =>
-                                  setState(() => _tailType = v ? t : ''),
-                            ),
-                        ],
+                      _buildFieldLabel('ลวดลาย (เพิ่มเติม)'),
+                      _buildTextField(
+                        controller: _patternCtrl,
+                        hintText: 'เช่น สีล้วน, ลายจุด, ลายเสือ, ถุงเท้าขาว',
+                        icon: Icons.texture_outlined,
+                      ),
+                      const SizedBox(height: 12),
+
+                      _buildFieldLabel('ความยาวขน (เพิ่มเติม)'),
+                      _buildTextField(
+                        controller: _furLengthCtrl,
+                        hintText: 'เช่น ขนสั้น, ขนยาวฟู, ขนหยิก',
+                        icon: Icons.waves_outlined,
+                      ),
+                      const SizedBox(height: 12),
+
+                      _buildFieldLabel('ลักษณะหู (เพิ่มเติม)'),
+                      _buildTextField(
+                        controller: _earTypeCtrl,
+                        hintText: 'เช่น หูตั้ง, หูพับ, หูตก, หูแหว่ง',
+                        icon: Icons.hearing_outlined,
+                      ),
+                      const SizedBox(height: 12),
+
+                      _buildFieldLabel('ลักษณะหาง (เพิ่มเติม)'),
+                      _buildTextField(
+                        controller: _tailTypeCtrl,
+                        hintText: 'เช่น หางยาวตรง, หางม้วน, หางกุด',
+                        icon: Icons.auto_awesome_outlined,
                       ),
                       const SizedBox(height: 12),
 
@@ -433,15 +437,6 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                         controller: _markCtrl,
                         hintText: 'เช่น ปานขาวหน้าอก ปลอกคอสีแดง',
                         icon: Icons.fingerprint_outlined,
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Field: อายุ
-                      _buildFieldLabel('อายุ'),
-                      _buildTextField(
-                        controller: _ageCtrl,
-                        hintText: 'เช่น 2 ปี, 6 เดือน',
-                        icon: Icons.calendar_today_outlined,
                       ),
                       const SizedBox(height: 16),
 
