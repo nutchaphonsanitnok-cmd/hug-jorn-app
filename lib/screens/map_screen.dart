@@ -6,6 +6,7 @@ import '../data/app_store.dart';
 import '../models/models.dart';
 import '../services/location_service.dart';
 import '../services/map_launcher.dart';
+import '../services/phone_launcher.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/haversine.dart';
@@ -1589,6 +1590,25 @@ class _FoundationPreviewCard extends StatelessWidget {
                           fontSize: 12, fontWeight: FontWeight.w600)),
                 ),
                 const SizedBox(width: 6),
+                IconButton.outlined(
+                  tooltip: foundation.phone.isNotEmpty
+                      ? 'โทรหา ${foundation.name} (${foundation.phone})'
+                      : 'โทรหามูลนิธิ',
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(36, 36),
+                    maximumSize: const Size(36, 36),
+                    padding: EdgeInsets.zero,
+                    foregroundColor: const Color(0xFF1E7E34),
+                    side: const BorderSide(color: Color(0xFFDADCE0)),
+                  ),
+                  onPressed: () => PhoneLauncher.call(
+                    context,
+                    foundation.phone,
+                    contactName: foundation.name,
+                  ),
+                  icon: const Icon(Icons.call_outlined, size: 16),
+                ),
+                const SizedBox(width: 6),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 36),
@@ -1958,6 +1978,7 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                                     ),
                                   ),
                                   IconButton(
+                                    visualDensity: VisualDensity.compact,
                                     tooltip: 'แชทประสานงานกับมูลนิธิ',
                                     icon: const Icon(Icons.chat_bubble_outline,
                                         size: 20, color: AppColors.berry),
@@ -1972,6 +1993,20 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                                     },
                                   ),
                                   IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: m.foundation.phone.isNotEmpty
+                                        ? 'โทรหา ${m.foundation.name} (${m.foundation.phone})'
+                                        : 'โทรหามูลนิธิ',
+                                    icon: const Icon(Icons.call_outlined,
+                                        size: 20, color: Color(0xFF1E7E34)),
+                                    onPressed: () => PhoneLauncher.call(
+                                      ctx,
+                                      m.foundation.phone,
+                                      contactName: m.foundation.name,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
                                     tooltip: 'นำทางไปมูลนิธิ',
                                     icon: const Icon(Icons.directions_outlined,
                                         size: 20, color: _googleBlue),

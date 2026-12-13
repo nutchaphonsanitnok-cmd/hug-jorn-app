@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../data/app_store.dart';
 import '../models/models.dart';
 import '../services/map_launcher.dart';
+import '../services/phone_launcher.dart';
 import '../services/saved_accounts_service.dart';
 import '../theme.dart';
 import '../utils/haversine.dart';
@@ -959,6 +960,7 @@ class _FoundationProfileCard extends StatelessWidget {
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(46),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                         foregroundColor: AppColors.brown,
                         side: const BorderSide(color: AppColors.border),
                         shape: RoundedRectangleBorder(
@@ -968,15 +970,36 @@ class _FoundationProfileCard extends StatelessWidget {
                         Navigator.pop(ctx);
                         openChatWithFoundation(context, f);
                       },
-                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                      label: const Text('แชทประสานงาน'),
+                      icon: const Icon(Icons.chat_bubble_outline, size: 17),
+                      label: const Text('แชท'),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(46),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        foregroundColor: const Color(0xFF1E7E34),
+                        side: const BorderSide(color: Color(0xFFB7E1C1)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: () => PhoneLauncher.call(
+                        ctx,
+                        f.phone,
+                        contactName: f.name,
+                      ),
+                      icon: const Icon(Icons.call_outlined, size: 17),
+                      label: const Text('โทร'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
                         minimumSize: const Size.fromHeight(46),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                         backgroundColor: const Color(0xFFBED37F),
                         foregroundColor: AppColors.brown,
                       ),
@@ -985,7 +1008,7 @@ class _FoundationProfileCard extends StatelessWidget {
                         title: f.name,
                         location: f.location,
                       ),
-                      icon: const Icon(Icons.directions_outlined, size: 18),
+                      icon: const Icon(Icons.directions_outlined, size: 17),
                       label: const Text('นำทาง'),
                     ),
                   ),
@@ -1062,6 +1085,7 @@ class _FoundationProfileCard extends StatelessWidget {
           _infoLine(Icons.location_on_outlined, f.address),
           _infoLine(Icons.description_outlined, 'เลขที่ใบอนุญาต: ${f.licenseNo}'),
           _infoLine(Icons.email_outlined, f.email),
+          if (f.phone.isNotEmpty) _infoLine(Icons.phone_outlined, f.phone),
           _infoLine(Icons.health_and_safety_outlined, f.readinessLabel),
           const SizedBox(height: 10),
           Row(
@@ -1086,6 +1110,18 @@ class _FoundationProfileCard extends StatelessWidget {
                 tooltip: 'แชทกับมูลนิธิ',
                 onPressed: () => openChatWithFoundation(context, f),
                 icon: const Icon(Icons.chat_bubble_outline, size: 19),
+              ),
+              const SizedBox(width: 6),
+              IconButton.outlined(
+                tooltip: f.phone.isNotEmpty
+                    ? 'โทรหา ${f.name} (${f.phone})'
+                    : 'โทรหามูลนิธิ',
+                onPressed: () => PhoneLauncher.call(
+                  context,
+                  f.phone,
+                  contactName: f.name,
+                ),
+                icon: const Icon(Icons.call_outlined, size: 19),
               ),
             ],
           ),

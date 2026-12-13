@@ -4,6 +4,7 @@ import '../data/app_store.dart';
 import '../models/models.dart';
 import '../services/attribute_matching_service.dart';
 import '../services/map_launcher.dart';
+import '../services/phone_launcher.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'chat_screen.dart';
@@ -539,6 +540,7 @@ class _AdoptionCard extends StatelessWidget {
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size.fromHeight(46),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
                             foregroundColor: AppColors.brown,
                             side: const BorderSide(color: AppColors.border),
                             shape: RoundedRectangleBorder(
@@ -552,8 +554,8 @@ class _AdoptionCard extends StatelessWidget {
                               contextTitle: 'สอบถามรับเลี้ยง "${pet.name}"',
                             );
                           },
-                          icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                          label: const Text('แชทกับมูลนิธิ'),
+                          icon: const Icon(Icons.chat_bubble_outline, size: 17),
+                          label: const Text('แชท'),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -561,6 +563,27 @@ class _AdoptionCard extends StatelessWidget {
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size.fromHeight(46),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            foregroundColor: const Color(0xFF1E7E34),
+                            side: const BorderSide(color: Color(0xFFB7E1C1)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
+                          ),
+                          onPressed: () => PhoneLauncher.call(
+                            ctx,
+                            f.phone,
+                            contactName: f.name,
+                          ),
+                          icon: const Icon(Icons.call_outlined, size: 17),
+                          label: const Text('โทร'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(46),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
                             foregroundColor: AppColors.brown,
                             side: const BorderSide(color: AppColors.border),
                             shape: RoundedRectangleBorder(
@@ -571,7 +594,7 @@ class _AdoptionCard extends StatelessWidget {
                             title: f.name,
                             location: f.location,
                           ),
-                          icon: const Icon(Icons.directions, size: 18),
+                          icon: const Icon(Icons.directions, size: 17),
                           label: const Text('นำทาง'),
                         ),
                       ),
