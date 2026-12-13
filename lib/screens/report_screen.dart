@@ -8,23 +8,16 @@ import '../data/app_store.dart';
 import '../models/models.dart';
 import '../services/location_service.dart';
 import '../theme.dart';
-import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/map_style.dart';
 import 'home_shell.dart';
 import 'map_screen.dart' show statusColor;
 
-/// หน้าแจ้งข้อมูล: UC1 เพิ่มตำแหน่งสัตว์จรจัด / UC2 ประกาศสัตว์หาย
-class ReportScreen extends StatefulWidget {
+/// หน้าแจ้งพบสัตว์จรจัด (UC1)
+/// หมายเหตุ: การแจ้งประกาศสัตว์เลี้ยงหายรวมอยู่ในแท็บ "ตามหา" (LostPetScreen -> AddLostPetScreen)
+class ReportScreen extends StatelessWidget {
   const ReportScreen({super.key, this.onSaved});
   final VoidCallback? onSaved;
-
-  @override
-  State<ReportScreen> createState() => _ReportScreenState();
-}
-
-class _ReportScreenState extends State<ReportScreen> {
-  int _mode = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -33,39 +26,15 @@ class _ReportScreenState extends State<ReportScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const ScreenHeader(
-                    title: 'แจ้งข้อมูล',
-                    subtitle: 'ช่วยกันแจ้งเพื่อให้น้อง ๆ ได้รับความช่วยเหลือ'),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<int>(
-                    segments: const [
-                      ButtonSegment(
-                          value: 0,
-                          icon: Icon(Icons.pets),
-                          label: Text('พบสัตว์จรจัด')),
-                      ButtonSegment(
-                          value: 1,
-                          icon: Icon(Icons.campaign_outlined),
-                          label: Text('สัตว์เลี้ยงหาย')),
-                    ],
-                    selected: {_mode},
-                    onSelectionChanged: (s) => setState(() => _mode = s.first),
-                  ),
-                ),
-              ],
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 20, 16, 4),
+            child: ScreenHeader(
+              title: 'แจ้งพบสัตว์จรจัด',
+              subtitle: 'ช่วยกันแจ้งพิกัดและอาการเพื่อให้น้อง ๆ ได้รับความช่วยเหลือ',
             ),
           ),
           Expanded(
-            child: _mode == 0
-                ? StrayReportForm(onSaved: widget.onSaved)
-                : const LostPetForm(),
+            child: StrayReportForm(onSaved: onSaved),
           ),
         ],
       ),
@@ -401,177 +370,6 @@ class _StrayReportFormState extends State<StrayReportForm> {
         const SizedBox(height: 24),
         _FormButtons(onCancel: _reset, onSave: _save, saving: _saving),
       ],
-    );
-  }
-}
-
-// =====================================================================
-// UC2: เพิ่มข้อมูลการตามหาสัตว์หาย
-// =====================================================================
-class LostPetForm extends StatefulWidget {
-  const LostPetForm({super.key, this.onSaved});
-  final VoidCallback? onSaved;
-
-  @override
-  State<LostPetForm> createState() => _LostPetFormState();
-}
-
-class _LostPetFormState extends State<LostPetForm> {
-  final _store = AppStore.instance;
-  final _formKey = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _breed = TextEditingController();
-  final _age = TextEditingController();
-  final _disease = TextEditingController();
-  final _place = TextEditingController();
-  final _contact = TextEditingController();
-  AnimalType _type = AnimalType.dog;
-  DateTime _lostAt = DateTime.now();
-  List<Uint8List> _images = [];
-  bool _saving = false;
-
-  @override
-  void dispose() {
-    for (final c in [_name, _breed, _age, _disease, _place, _contact]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  void _reset() {
-    _formKey.currentState?.reset();
-    for (final c in [_name, _breed, _age, _disease, _place, _contact]) {
-      c.clear();
-    }
-    setState(() {
-      _type = AnimalType.dog;
-      _lostAt = DateTime.now();
-      _images = [];
-    });
-  }
-
-  Future<void> _pickDate() async {
-    final d = await showDatePicker(
-      context: context,
-      initialDate: _lostAt,
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now(),
-    );
-    if (d != null) setState(() => _lostAt = d);
-  }
-
-  Future<void> _save() async {
-    final valid = _formKey.currentState!.validate();
-    if (_images.isEmpty) {
-      showSnack(context, 'กรุณาอัปโหลดรูปภาพสัตว์อย่างน้อย 1 รูป');
-      return;
-    }
-    if (!valid) return;
-
-    setState(() => _saving = true);
-    final err = await _store.addLostPet(LostPet(
-      id: _store.newId('l'),
-      name: _name.text.trim(),
-      type: _type,
-      breed: _breed.text.trim(),
-      age: _age.text.trim().isEmpty ? 'ไม่ระบุ' : _age.text.trim(),
-      disease: _disease.text.trim().isEmpty ? 'ไม่มี' : _disease.text.trim(),
-      lostAt: _lostAt,
-      lastSeenPlace: _place.text.trim(),
-      contact: _contact.text.trim(),
-      image: _images.first,
-      images: List<Uint8List>.unmodifiable(_images),
-    ));
-    if (!mounted) return;
-    setState(() => _saving = false);
-
-    if (err != null) {
-      showSnack(context, err);
-      return;
-    }
-    showSnack(context, 'ประกาศตามหาสัตว์หายเรียบร้อยแล้ว');
-    _reset();
-    widget.onSaved?.call();
-  }
-
-  String? _required(String? v) =>
-      (v == null || v.trim().isEmpty) ? 'กรุณากรอกข้อมูล' : null;
-
-  @override
-  Widget build(BuildContext context) {
-    return Form(
-      key: _formKey,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, kNavBarSpace),
-        children: [
-          const FieldLabel('รูปภาพสัตว์เลี้ยง * (เพิ่มได้สูงสุด 5 รูป)'),
-          MultiImagePickBox(
-            images: _images,
-            label: 'ถ่ายรูป / อัปโหลดรูปภาพสัตว์หาย (ได้สูงสุด 5 รูป)',
-            onChanged: (list) => setState(() => _images = list),
-          ),
-          const FieldLabel('ชื่อสัตว์เลี้ยง *'),
-          TextFormField(
-            controller: _name,
-            validator: _required,
-            decoration: const InputDecoration(hintText: 'เช่น ข้าวปั้น'),
-          ),
-          const FieldLabel('ประเภท'),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final t in AnimalType.values)
-                ChoiceChip(
-                  label: Text(t.label),
-                  selected: _type == t,
-                  onSelected: (_) => setState(() => _type = t),
-                ),
-            ],
-          ),
-          const FieldLabel('สายพันธุ์ *'),
-          TextFormField(
-            controller: _breed,
-            validator: _required,
-            decoration: const InputDecoration(hintText: 'เช่น ชิวาวา, ไทย'),
-          ),
-          const FieldLabel('อายุ'),
-          TextFormField(
-            controller: _age,
-            decoration: const InputDecoration(hintText: 'เช่น 2 ปี, 6 เดือน'),
-          ),
-          const FieldLabel('โรคประจำตัว'),
-          TextFormField(
-            controller: _disease,
-            decoration:
-                const InputDecoration(hintText: 'กรอกโรคประจำตัว (ถ้ามี)'),
-          ),
-          const FieldLabel('วันที่หาย'),
-          OutlinedButton.icon(
-            onPressed: _pickDate,
-            icon: const Icon(Icons.calendar_today_outlined, size: 18),
-            label: Text(thaiDate(_lostAt)),
-          ),
-          const FieldLabel('สถานที่ที่เห็นล่าสุด *'),
-          TextFormField(
-            controller: _place,
-            validator: _required,
-            decoration:
-                const InputDecoration(hintText: 'เช่น หน้าเซเว่น ซอย 5'),
-          ),
-          const FieldLabel('เบอร์ติดต่อ *'),
-          TextFormField(
-            controller: _contact,
-            keyboardType: TextInputType.phone,
-            validator: (v) {
-              final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
-              return digits.length < 9 ? 'เบอร์โทรไม่ถูกต้อง' : null;
-            },
-            decoration: const InputDecoration(hintText: '08x-xxx-xxxx'),
-          ),
-          const SizedBox(height: 24),
-          _FormButtons(onCancel: _reset, onSave: _save, saving: _saving),
-        ],
-      ),
     );
   }
 }
