@@ -40,5 +40,11 @@ service firebase.storage {
       allow read: if isSignedIn() && request.auth.uid == uid;
       allow write: if isSignedIn() && request.auth.uid == uid && isValidImage();
     }
+
+    // รูปโปรไฟล์ผู้ใช้งาน
+    match /user_avatars/{uid}/{allPaths=**} {
+      allow read: if true;
+      allow write: if isSignedIn() && request.auth.uid == uid && isValidImage();
+    }
   }
 }
