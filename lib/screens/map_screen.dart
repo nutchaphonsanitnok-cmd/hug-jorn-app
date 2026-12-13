@@ -1781,9 +1781,13 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
                           foregroundColor: AppColors.brown,
                           side: const BorderSide(color: AppColors.border),
                           shape: const StadiumBorder(),
@@ -1800,7 +1804,10 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                           }
                         },
                         icon: const Icon(Icons.verified_outlined, size: 17),
-                        label: const Text('ยืนยันว่ายังพบอยู่ (+1)'),
+                        label: const Text(
+                          'ยืนยันว่ายังพบอยู่ (+1)',
+                          style: TextStyle(fontSize: 13),
+                        ),
                       ),
                       if (canUpdateCaseStatus)
                         PopupMenuButton<String>(
@@ -1822,11 +1829,13 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                                 child: Text('ช่วยเหลือเรียบร้อยแล้ว')),
                           ],
                           child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 9),
+                            height: 40,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
                             decoration: BoxDecoration(
                               color: const Color(0xFFE2EAC7),
                               borderRadius: BorderRadius.circular(20),
+                              border:
+                                  Border.all(color: const Color(0xFFC5D49B)),
                             ),
                             child: const Row(
                               mainAxisSize: MainAxisSize.min,
@@ -1837,11 +1846,14 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                                 Text(
                                   'อัปเดตสถานะเคส',
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.brown,
                                   ),
                                 ),
+                                SizedBox(width: 2),
+                                Icon(Icons.arrow_drop_down,
+                                    size: 18, color: AppColors.brown),
                               ],
                             ),
                           ),
