@@ -260,9 +260,16 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
   }
 }
 
+String _sexLabel(String raw) {
+  final v = raw.trim();
+  if (v == 'ผู้') return 'เพศผู้';
+  if (v == 'เมีย') return 'เพศเมีย';
+  return v;
+}
+
 List<Widget> _tags(AdoptionPet p) => [
       TagChip(p.age),
-      TagChip(p.sex),
+      if (p.sex.trim().isNotEmpty) TagChip(_sexLabel(p.sex)),
       if (p.bodySize.isNotEmpty)
         TagChip('ขนาด${p.bodySize}', color: const Color(0xFFD6E8ED)),
       if (p.coatColor.isNotEmpty)
@@ -287,7 +294,7 @@ class _AdoptionCard extends StatelessWidget {
           '${pet.typeLabel} · ${pet.breed} · ห่าง ${distanceText(pet.location)}',
       badges: [
         pet.age,
-        'เพศ${pet.sex}',
+        if (pet.sex.trim().isNotEmpty) _sexLabel(pet.sex),
         if (pet.coatColor.isNotEmpty) 'สี${pet.coatColor}',
         if (pet.vaccinated) 'ฉีดวัคซีนแล้ว',
         if (pet.sterilized) 'ทำหมันแล้ว',
@@ -491,7 +498,7 @@ class _AdoptionCard extends StatelessWidget {
                       '${pet.typeLabel} · ${pet.breed} · ห่าง ${distanceText(pet.location)}',
                   badges: [
                     pet.age,
-                    'เพศ${pet.sex}',
+                    if (pet.sex.trim().isNotEmpty) _sexLabel(pet.sex),
                     if (pet.coatColor.isNotEmpty) 'สี${pet.coatColor}',
                     if (pet.vaccinated) 'ฉีดวัคซีนแล้ว',
                     if (pet.sterilized) 'ทำหมันแล้ว',
