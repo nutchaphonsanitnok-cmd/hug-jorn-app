@@ -1201,12 +1201,14 @@ class AppStore extends ChangeNotifier {
   }
 
   /// อัปเดตสถานะการช่วยเหลือเคสสัตว์จรจัด ('open' | 'in_progress' | 'helped')
-  /// พร้อมอัปเดตสภาพสัตว์ ([animalStatus]) เพื่อให้หมุดและป้ายทุกหน้าตรงกันทันที
+  /// พร้อมอัปเดตสภาพสัตว์ ([animalStatus]) และสถานะหลังการช่วยเหลือ ([careOutcome])
   Future<String?> updateStrayCaseStatus(
     String id,
     String caseStatus, {
     String? caseNote,
     StrayStatus? animalStatus,
+    String? careOutcome,
+    String? adoptionId,
   }) async {
     final me = currentUser;
     final effectiveStatus =
@@ -1227,6 +1229,8 @@ class AppStore extends ChangeNotifier {
         caseStatus: caseStatus,
         status: effectiveStatus,
         caseNote: caseNote?.trim(),
+        careOutcome: careOutcome,
+        adoptionId: adoptionId,
         lastVerifiedAt: DateTime.now(),
         lastUpdatedByName: me?.name ?? 'ผู้ดูแล',
         handledByUid: isStaff ? me.id : null,
@@ -1240,6 +1244,8 @@ class AppStore extends ChangeNotifier {
       final payload = <String, dynamic>{
         'caseStatus': caseStatus,
         if (effectiveStatus != null) 'status': effectiveStatus.name,
+        if (careOutcome != null) 'careOutcome': careOutcome,
+        if (adoptionId != null) 'adoptionId': adoptionId,
         'lastVerifiedAt': FieldValue.serverTimestamp(),
         'lastUpdatedByName': me?.name ?? 'ผู้ดูแล',
         'updatedAt': FieldValue.serverTimestamp(),
@@ -1264,6 +1270,24 @@ class AppStore extends ChangeNotifier {
       }
       return 'อัปเดตสถานะเคสไม่สำเร็จ: $e';
     }
+  }
+
+  /// อัปเดตสถานะการดูแลหลังช่วยเหลือของมูลนิธิ (อยู่ที่มูลนิธิ / พร้อมประกาศหาบ้าน / ดูแลในพื้นที่เดิม)
+  Future<String?> updateStrayCareOutcome(
+    String id, {
+    required String careOutcome,
+    String? adoptionId,
+    String? caseNote,
+  }) {
+    final target = strays.where((s) => s.id == id).firstOrNull;
+    return updateStrayCaseStatus(
+      id,
+      target?.isHelped == true ? target!.caseStatus : 'helped',
+      animalStatus: target?.status ?? StrayStatus.normal,
+      careOutcome: careOutcome,
+      adoptionId: adoptionId,
+      caseNote: caseNote,
+    );
   }
 
   /// เคสสีแดง (บาดเจ็บ / ฉุกเฉิน) ที่ส่งให้มูลนิธิที่ใกล้ที่สุด (รวมเคสที่รับแล้ว/ช่วยแล้ว)
@@ -1430,10 +1454,11 @@ class AppStore extends ChangeNotifier {
       final rawImages = p.allImages;
       var imageUrls = p.allImageUrls;
       if (rawImages.isNotEmpty) {
-        imageUrls = await FirebaseMediaService.uploadMultipleImages(
+        final uploaded = await FirebaseMediaService.uploadMultipleImages(
           images: rawImages,
           folderPath: 'adoptions/${p.id}',
         );
+        imageUrls = [...imageUrls, ...uploaded].take(5).toList();
       }
       final toSave = AdoptionPet(
         id: p.id,

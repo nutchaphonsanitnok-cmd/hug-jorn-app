@@ -1726,6 +1726,15 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                               ? const Color(0xFFFFF3C4)
                               : const Color(0xFFE8F0FE)),
                     ),
+                    if (current.careOutcomeLabel.isNotEmpty)
+                      TagChip(
+                        current.careOutcomeLabel,
+                        color: current.isListedForAdoption
+                            ? AppColors.pink
+                            : (current.isAtFoundation
+                                ? const Color(0xFFD6E8ED)
+                                : AppColors.beige),
+                      ),
                     TagChip(
                         'ห่าง ${formatDistance(store.distanceTo(current.location))}'),
                     if (current.age.isNotEmpty)

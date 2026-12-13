@@ -7,9 +7,10 @@ import '../models/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
-/// UC3: เจ้าหน้าที่มูลนิธิสร้างประกาศหาบ้าน
+/// UC3: เจ้าหน้าที่มูลนิธิสร้างประกาศหาบ้าน (รองรับดึงข้อมูลจากเคสสัตว์จรจัดที่ช่วยเหลือแล้ว)
 class AdoptionFormScreen extends StatefulWidget {
-  const AdoptionFormScreen({super.key});
+  const AdoptionFormScreen({super.key, this.fromStrayReport});
+  final StrayReport? fromStrayReport;
 
   @override
   State<AdoptionFormScreen> createState() => _AdoptionFormScreenState();
@@ -31,6 +32,7 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   bool _vaccinated = false;
   bool _sterilized = false;
   List<Uint8List> _images = [];
+  List<String> _existingImageUrls = [];
   String? _foundationId;
   bool _saving = false;
 
@@ -39,6 +41,32 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
     super.initState();
     final approved = _store.approvedFoundations;
     if (approved.isNotEmpty) _foundationId = approved.first.id;
+
+    final s = widget.fromStrayReport;
+    if (s != null) {
+      _type = s.type;
+      _otherTypeCtrl.text = s.otherAnimalType;
+      _sexChip = SexSelector.normalize(s.sex, defaultEmpty: false);
+      if (s.bodySize.isNotEmpty) _bodySize = s.bodySize;
+      _coatColorCtrl.text = s.coatColor;
+      if (s.age == 'ไม่ทราบ' || s.age.isEmpty) {
+        _ageUnknown = true;
+      } else {
+        _age.text = s.age;
+      }
+      final notes = [
+        if (s.description.isNotEmpty) 'ลักษณะ: ${s.description}',
+        if (s.symptoms.isNotEmpty) 'ประวัติเบื้องต้น: ${s.symptoms}',
+        if (s.caseNote.isNotEmpty) 'การดูแลจากมูลนิธิ: ${s.caseNote}',
+      ];
+      _health.text = notes.join(' · ');
+      _images = [...s.allImages];
+      _existingImageUrls = [...s.allImageUrls];
+      if (s.assignedFoundationId.isNotEmpty &&
+          approved.any((f) => f.id == s.assignedFoundationId)) {
+        _foundationId = s.assignedFoundationId;
+      }
+    }
   }
 
   @override
@@ -62,7 +90,8 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   Future<void> _save() async {
     final valid = _formKey.currentState!.validate();
     final errors = <String>[
-      if (_images.isEmpty) 'อัปโหลดรูปภาพอย่างน้อย 1 รูป',
+      if (_images.isEmpty && _existingImageUrls.isEmpty)
+        'อัปโหลดรูปภาพอย่างน้อย 1 รูป',
       if (_sexChip.isEmpty) 'เลือกเพศ',
       if (!_ageUnknown && _age.text.trim().isEmpty)
         'ระบุอายุโดยประมาณ หรือกด "ไม่ทราบ"',
@@ -76,8 +105,9 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
 
     setState(() => _saving = true);
     final f = _store.foundationById(_foundationId!)!;
+    final newId = _store.newId('a');
     final err = await _store.addAdoption(AdoptionPet(
-      id: _store.newId('a'),
+      id: newId,
       name: _name.text.trim(),
       type: _type,
       otherAnimalType:
@@ -92,9 +122,18 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
       health: _health.text.trim(),
       foundationId: f.id,
       location: f.location,
-      image: _images.first,
+      image: _images.isNotEmpty ? _images.first : null,
       images: List<Uint8List>.unmodifiable(_images),
+      imageUrl: _existingImageUrls.isNotEmpty ? _existingImageUrls.first : null,
+      imageUrls: List<String>.unmodifiable(_existingImageUrls),
     ));
+    if (err == null && widget.fromStrayReport != null) {
+      await _store.updateStrayCareOutcome(
+        widget.fromStrayReport!.id,
+        careOutcome: 'listed_for_adoption',
+        adoptionId: newId,
+      );
+    }
     if (!mounted) return;
     setState(() => _saving = false);
 
@@ -102,8 +141,13 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
       showSnack(context, err);
       return;
     }
-    showSnack(context, 'สร้างประกาศสำเร็จ');
-    Navigator.pop(context);
+    showSnack(
+      context,
+      widget.fromStrayReport != null
+          ? 'เพิ่มน้องเข้าหน้าประกาศหาบ้านเรียบร้อยแล้ว 🐾'
+          : 'สร้างประกาศสำเร็จ',
+    );
+    Navigator.pop(context, true);
   }
 
   @override
@@ -127,6 +171,32 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
                 children: [
+                  if (widget.fromStrayReport != null)
+                    Container(
+                      margin: const EdgeInsets.only(top: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDCF5E3),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.pets,
+                              size: 18, color: Color(0xFF1E7E34)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'ดึงข้อมูลจากเคสที่ช่วยเหลือแล้ว: ${widget.fromStrayReport!.title}',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF1E7E34),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   const FieldLabel('ในนามมูลนิธิ'),
                   Wrap(
                     spacing: 8,
@@ -144,8 +214,13 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
                   const FieldLabel('รูปภาพสัตว์ * (เพิ่มได้สูงสุด 5 รูป)'),
                   MultiImagePickBox(
                     images: _images,
+                    existingUrls: _existingImageUrls,
                     label: 'ถ่ายรูป / อัปโหลดรูปภาพสัตว์หาบ้าน (ได้สูงสุด 5 รูป)',
                     onChanged: (list) => setState(() => _images = list),
+                    onRemoveExistingUrl: (idx) => setState(() {
+                      final next = [..._existingImageUrls]..removeAt(idx);
+                      _existingImageUrls = next;
+                    }),
                   ),
                   const FieldLabel('ชื่อสัตว์ *'),
                   TextFormField(controller: _name, validator: _required),

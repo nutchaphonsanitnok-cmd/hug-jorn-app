@@ -168,6 +168,8 @@ class StrayReport {
     this.handledByUid = '',
     this.handledByName = '',
     this.caseNote = '',
+    this.careOutcome = '', // '' | 'on_site' | 'at_foundation' | 'listed_for_adoption'
+    this.adoptionId = '',
     this.image,
     this.images = const [],
     this.imageUrl,
@@ -209,6 +211,8 @@ class StrayReport {
   final String handledByUid;
   final String handledByName;
   final String caseNote;
+  final String careOutcome; // '' | 'on_site' | 'at_foundation' | 'listed_for_adoption'
+  final String adoptionId;
 
   final Uint8List? image;
   final List<Uint8List> images;
@@ -258,6 +262,18 @@ class StrayReport {
     return 'รอการช่วยเหลือ';
   }
 
+  bool get isAtFoundation =>
+      careOutcome == 'at_foundation' || careOutcome == 'listed_for_adoption';
+
+  bool get isListedForAdoption => careOutcome == 'listed_for_adoption';
+
+  String get careOutcomeLabel => switch (careOutcome) {
+        'listed_for_adoption' => 'อยู่ที่มูลนิธิ · ประกาศหาบ้านแล้ว',
+        'at_foundation' => 'อยู่ที่มูลนิธิ (ยังไม่ประกาศหาบ้าน)',
+        'on_site' => 'ดูแลในพื้นที่เดิม',
+        _ => '',
+      };
+
   StrayReport copyWith({
     StrayStatus? status,
     String? caseStatus,
@@ -269,6 +285,8 @@ class StrayReport {
     String? handledByUid,
     String? handledByName,
     String? caseNote,
+    String? careOutcome,
+    String? adoptionId,
   }) =>
       StrayReport(
         id: id,
@@ -299,6 +317,8 @@ class StrayReport {
         handledByUid: handledByUid ?? this.handledByUid,
         handledByName: handledByName ?? this.handledByName,
         caseNote: caseNote ?? this.caseNote,
+        careOutcome: careOutcome ?? this.careOutcome,
+        adoptionId: adoptionId ?? this.adoptionId,
         image: image,
         images: images,
         imageUrl: imageUrl,
@@ -335,6 +355,8 @@ class StrayReport {
         'handledByUid': handledByUid,
         'handledByName': handledByName,
         'caseNote': caseNote,
+        if (careOutcome.isNotEmpty) 'careOutcome': careOutcome,
+        if (adoptionId.isNotEmpty) 'adoptionId': adoptionId,
         'imageUrl': primaryImageUrl,
         'imageUrls': allImageUrls,
         'reportedByUid': reportedByUid,
@@ -375,6 +397,8 @@ class StrayReport {
       handledByUid: (map['handledByUid'] as String?) ?? '',
       handledByName: (map['handledByName'] as String?) ?? '',
       caseNote: (map['caseNote'] as String?) ?? '',
+      careOutcome: (map['careOutcome'] as String?) ?? '',
+      adoptionId: (map['adoptionId'] as String?) ?? '',
       imageUrl: singleUrl ?? (urls.isNotEmpty ? urls.first : null),
       imageUrls: urls.isNotEmpty
           ? urls

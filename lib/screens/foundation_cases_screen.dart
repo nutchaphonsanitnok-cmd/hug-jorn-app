@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../utils/format.dart';
 import '../utils/haversine.dart';
 import '../widgets/common.dart';
+import 'adoption_form_screen.dart';
 import 'chat_screen.dart';
 import 'map_screen.dart' show pinColor;
 
@@ -34,6 +35,9 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
     final noteCtrl = TextEditingController(text: report.caseNote);
     var selectedAnimalStatus =
         targetStatus == 'helped' ? StrayStatus.normal : report.status;
+    var postRescueChoice = report.careOutcome.isNotEmpty
+        ? report.careOutcome
+        : 'at_foundation';
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -79,6 +83,45 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
                       ),
                   ],
                 ),
+                if (targetStatus == 'helped') ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    'การดูแลหลังช่วยเหลือ',
+                    style:
+                        TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('อยู่ที่มูลนิธิ (ยังไม่ประกาศหาบ้าน)',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: postRescueChoice == 'at_foundation',
+                        selectedColor: const Color(0xFFD6E8ED),
+                        onSelected: (_) => setDialogState(
+                            () => postRescueChoice = 'at_foundation'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('อยู่ที่มูลนิธิ + ประกาศหาบ้านเลย',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: postRescueChoice == 'list_now',
+                        selectedColor: AppColors.pink,
+                        onSelected: (_) =>
+                            setDialogState(() => postRescueChoice = 'list_now'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('ดูแลในพื้นที่เดิม',
+                            style: TextStyle(fontSize: 11.5)),
+                        selected: postRescueChoice == 'on_site',
+                        selectedColor: const Color(0xFFDCF5E3),
+                        onSelected: (_) =>
+                            setDialogState(() => postRescueChoice = 'on_site'),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: noteCtrl,
@@ -110,19 +153,144 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
 
     if (confirmed != true || !context.mounted) return;
 
+    final careOutcomeToSave = targetStatus == 'helped'
+        ? (postRescueChoice == 'list_now' ? 'at_foundation' : postRescueChoice)
+        : null;
+
     final err = await _store.updateStrayCaseStatus(
       report.id,
       targetStatus,
       caseNote: noteText,
       animalStatus: selectedAnimalStatus,
+      careOutcome: careOutcomeToSave,
+    );
+    if (!context.mounted) return;
+    if (err != null) {
+      showSnack(context, err);
+      return;
+    }
+
+    if (targetStatus == 'helped' && postRescueChoice == 'list_now') {
+      final latest =
+          _store.strays.where((s) => s.id == report.id).firstOrNull ?? report;
+      showSnack(context, 'บันทึกว่าน้องอยู่ที่มูลนิธิแล้ว กำลังเปิดหน้าประกาศหาบ้าน...');
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => AdoptionFormScreen(fromStrayReport: latest),
+        ),
+      );
+      return;
+    }
+
+    showSnack(
+      context,
+      targetStatus == 'in_progress'
+          ? 'รับเคสแล้ว · อัปเดตสถานะสัตว์เป็น "${selectedAnimalStatus.label}"'
+          : 'ปิดเคสเรียบร้อย · สภาพสัตว์: ${selectedAnimalStatus.label}',
+    );
+  }
+
+  Future<void> _openPostRescueSheet(
+    BuildContext context,
+    StrayReport report,
+  ) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  'จัดการสถานะน้องหลังช่วยเหลือ',
+                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                child: Text(
+                  report.title,
+                  style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.home_work_outlined,
+                    color: Color(0xFF1A73E8)),
+                title: const Text('อยู่ที่มูลนิธิ (ยังไม่ประกาศหาบ้าน)'),
+                subtitle: const Text(
+                    'บันทึกว่าน้องกลับมาดูแลที่มูลนิธิแล้ว รอพร้อมค่อยเปิดประกาศหาบ้าน'),
+                onTap: () => Navigator.pop(ctx, 'at_foundation'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.favorite_outline,
+                    color: AppColors.berry),
+                title: const Text('อยู่ที่มูลนิธิ + เพิ่มเข้าประกาศหาบ้านเลย'),
+                subtitle: const Text(
+                    'ดึงรูปและรายละเอียดน้องไปสร้างประกาศในหน้า "หาบ้าน" ทันที'),
+                onTap: () => Navigator.pop(ctx, 'list_now'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.park_outlined,
+                    color: Color(0xFF1E7E34)),
+                title: const Text('ดูแลในพื้นที่เดิม'),
+                subtitle: const Text(
+                    'รักษา/ดูแลในพื้นที่เดิมแล้ว ไม่ได้รับกลับมาที่มูลนิธิ'),
+                onTap: () => Navigator.pop(ctx, 'on_site'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+
+    if (choice == 'list_now') {
+      await _store.updateStrayCareOutcome(
+        report.id,
+        careOutcome: 'at_foundation',
+      );
+      if (!context.mounted) return;
+      final latest =
+          _store.strays.where((s) => s.id == report.id).firstOrNull ?? report;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => AdoptionFormScreen(fromStrayReport: latest),
+        ),
+      );
+      return;
+    }
+
+    final err = await _store.updateStrayCareOutcome(
+      report.id,
+      careOutcome: choice,
     );
     if (!context.mounted) return;
     showSnack(
       context,
       err ??
-          (targetStatus == 'in_progress'
-              ? 'รับเคสแล้ว · อัปเดตสถานะสัตว์เป็น "${selectedAnimalStatus.label}"'
-              : 'ปิดเคสเรียบร้อย · อัปเดตสถานะสัตว์เป็น "${selectedAnimalStatus.label}"'),
+          (choice == 'at_foundation'
+              ? 'บันทึกแล้ว: น้องกลับมาอยู่ที่มูลนิธิ (ยังไม่ประกาศหาบ้าน)'
+              : 'บันทึกแล้ว: ดูแลน้องในพื้นที่เดิม'),
     );
   }
 
@@ -262,6 +430,12 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
                       'บันทึกการช่วยเหลือเสร็จสิ้น',
                       'เช่น นำส่งคลินิกรักษา/ให้อาหารและดูแลเรียบร้อยแล้ว',
                     ),
+                    onManageShelter: () => _openPostRescueSheet(context, r),
+                    onPostForAdoption: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => AdoptionFormScreen(fromStrayReport: r),
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -323,12 +497,16 @@ class _FoundationCaseCard extends StatelessWidget {
     required this.report,
     required this.onTakeCase,
     required this.onMarkHelped,
+    required this.onManageShelter,
+    required this.onPostForAdoption,
     this.largePhoto = false,
   });
 
   final StrayReport report;
   final VoidCallback onTakeCase;
   final VoidCallback onMarkHelped;
+  final VoidCallback onManageShelter;
+  final VoidCallback onPostForAdoption;
   final bool largePhoto;
 
   void _openGallery(BuildContext context, String dist) {
@@ -416,6 +594,15 @@ class _FoundationCaseCard extends StatelessWidget {
                           ? const Color(0xFFFFF3C4)
                           : const Color(0xFFE8F0FE)),
                 ),
+                if (report.careOutcomeLabel.isNotEmpty)
+                  TagChip(
+                    report.careOutcomeLabel,
+                    color: report.isListedForAdoption
+                        ? AppColors.pink
+                        : (report.isAtFoundation
+                            ? const Color(0xFFD6E8ED)
+                            : AppColors.beige),
+                  ),
               ],
             ),
           ] else
@@ -487,6 +674,15 @@ class _FoundationCaseCard extends StatelessWidget {
                                     ? const Color(0xFFFFF3C4)
                                     : const Color(0xFFE8F0FE)),
                           ),
+                          if (report.careOutcomeLabel.isNotEmpty)
+                            TagChip(
+                              report.careOutcomeLabel,
+                              color: report.isListedForAdoption
+                                  ? AppColors.pink
+                                  : (report.isAtFoundation
+                                      ? const Color(0xFFD6E8ED)
+                                      : AppColors.beige),
+                            ),
                         ],
                       ),
                     ],
@@ -583,6 +779,72 @@ class _FoundationCaseCard extends StatelessWidget {
                   icon: const Icon(Icons.check_circle_outline, size: 17),
                   label: const Text('ช่วยเหลือแล้ว',
                       style: TextStyle(fontSize: 12.5)),
+                ),
+              if (report.isHelped && !report.isListedForAdoption) ...[
+                if (!report.isAtFoundation)
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      backgroundColor: const Color(0xFFD6E8ED),
+                      foregroundColor: AppColors.brown,
+                    ),
+                    onPressed: onManageShelter,
+                    icon: const Icon(Icons.home_work_outlined, size: 17),
+                    label: const Text('รับกลับมูลนิธิ / หาบ้าน',
+                        style: TextStyle(fontSize: 12.5)),
+                  )
+                else ...[
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      backgroundColor: AppColors.pink,
+                      foregroundColor: AppColors.brown,
+                    ),
+                    onPressed: onPostForAdoption,
+                    icon: const Icon(Icons.favorite_outline, size: 17),
+                    label: const Text('เพิ่มเข้าประกาศหาบ้าน',
+                        style: TextStyle(fontSize: 12.5)),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      foregroundColor: AppColors.brown,
+                      side: const BorderSide(color: AppColors.border),
+                    ),
+                    onPressed: onManageShelter,
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: const Text('เปลี่ยนสถานะดูแล',
+                        style: TextStyle(fontSize: 12.5)),
+                  ),
+                ],
+              ],
+              if (report.isListedForAdoption)
+                Container(
+                  height: 38,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.pink.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.check_circle,
+                          size: 16, color: AppColors.berry),
+                      SizedBox(width: 5),
+                      Text(
+                        'ประกาศหาบ้านแล้ว',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.berry,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(

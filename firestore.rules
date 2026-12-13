@@ -53,6 +53,8 @@ rules_version = '2';
 //   - caseNote: string (optional, 0..500 chars)
 //   - assignedFoundationId: string (optional, 0..128 chars)
 //   - assignedFoundationName: string (optional, 0..150 chars)
+//   - careOutcome: string (optional, '' | 'on_site' | 'at_foundation' | 'listed_for_adoption')
+//   - adoptionId: string (optional, 0..128 chars)
 //
 // Collection: lost_pets (UC2)
 // Document ID: {petId}
@@ -419,7 +421,8 @@ service cloud.firestore {
           'caseStatus', 'confirmCount', 'lastVerifiedAt',
           'lastUpdatedByName', 'updatedAt', 'handledByUid',
           'handledByName', 'caseNote',
-          'assignedFoundationId', 'assignedFoundationName'
+          'assignedFoundationId', 'assignedFoundationName',
+          'careOutcome', 'adoptionId'
         ])
         && hasRequiredFields(['type', 'description', 'status', 'location', 'reportedAt', 'reportedByUid'])
         && isValidAnimalType(data.type)
@@ -452,7 +455,9 @@ service cloud.firestore {
         && isValidOptionalString(data, 'handledByName', 100)
         && isValidOptionalString(data, 'caseNote', 500)
         && isValidOptionalString(data, 'assignedFoundationId', 128)
-        && isValidOptionalString(data, 'assignedFoundationName', 150);
+        && isValidOptionalString(data, 'assignedFoundationName', 150)
+        && (!('careOutcome' in data) || (data.careOutcome is string && data.careOutcome in ['', 'on_site', 'at_foundation', 'listed_for_adoption']))
+        && isValidOptionalString(data, 'adoptionId', 128);
     }
 
     function isValidStrayVerificationUpdate() {
