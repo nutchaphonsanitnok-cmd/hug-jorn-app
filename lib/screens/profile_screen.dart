@@ -11,7 +11,6 @@ import 'admin_portal_screen.dart';
 import 'adoption_form_screen.dart';
 import 'adoption_requests_screen.dart';
 import 'chat_screen.dart';
-import 'foundation_admin_screen.dart';
 import 'foundation_cases_screen.dart';
 import 'home_shell.dart';
 import 'pet_id_card_screen.dart';
@@ -29,208 +28,365 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  int _knnK = 3; // ค่าเริ่มต้น K=3 ตามอัลกอริทึม KNN (บทที่ 2.2)
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  int _knnK = 3; // ค่าเริ่มต้นแสดง 3 มูลนิธิใกล้ที่สุด
+  int _adminPage = -1; // -1=โปรไฟล์, 0=แดชบอร์ด, 1=มูลนิธิ, 2=สัตว์, 3=ผู้ใช้, 4=หาบ้าน
+
+  static const _adminMenuItems = <({int id, IconData icon, String label})>[
+    (id: 0, icon: Icons.grid_view_outlined, label: 'แดชบอร์ด'),
+    (id: 1, icon: Icons.account_balance_outlined, label: 'จัดการข้อมูลมูลนิธิ'),
+    (id: 2, icon: Icons.pets_outlined, label: 'จัดการข้อมูลสัตว์'),
+    (id: 3, icon: Icons.people_outline, label: 'จัดการผู้ใช้งาน'),
+    (id: 4, icon: Icons.home_outlined, label: 'ประกาศหาบ้าน'),
+  ];
+
+  String _pageTitle(bool isAdmin) {
+    if (!isAdmin || _adminPage < 0) return 'โปรไฟล์';
+    for (final item in _adminMenuItems) {
+      if (item.id == _adminPage) return item.label;
+    }
+    return 'Admin Portal';
+  }
 
   @override
   Widget build(BuildContext context) {
     final store = AppStore.instance;
-    return SafeArea(
-      bottom: false,
-      child: ListenableBuilder(
-        listenable: store,
-        builder: (context, _) {
-          final knnFoundations = store.knnFoundationsNear(
-            store.userLocation,
-            k: _knnK == 0 ? 100 : _knnK,
-            prioritizeReady: false,
-          );
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final isAdmin = store.role == UserRole.admin;
+        final activeAdminPage = isAdmin ? _adminPage : -1;
+        final knnFoundations = store.knnFoundationsNear(
+          store.userLocation,
+          k: _knnK == 0 ? 100 : _knnK,
+          prioritizeReady: false,
+        );
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, kNavBarSpace),
-            children: [
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Image.asset(
-                    'assets/images/logo.png',
-                    height: 74,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  const Expanded(child: ScreenHeader(title: 'โปรไฟล์')),
+        Widget buildHeaderRow() => Row(
+              children: [
+                if (isAdmin) ...[
                   IconButton.filledTonal(
-                    tooltip: 'ตั้งค่าบัญชีและโปรไฟล์',
+                    tooltip: 'เมนูหลัก Admin',
                     style: IconButton.styleFrom(
                       backgroundColor: Colors.white,
                       foregroundColor: AppColors.brown,
                       side: const BorderSide(color: AppColors.border),
                     ),
-                    icon: const Icon(Icons.settings_outlined, size: 22),
-                    onPressed: () => _openSettingsSheet(context, store),
+                    icon: const Icon(Icons.menu_rounded, size: 22),
+                    onPressed: () => _scaffoldKey.currentState?.openDrawer(),
                   ),
+                  const SizedBox(width: 10),
                 ],
-              ),
-              const SizedBox(height: 14),
-              AppCard(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                Expanded(child: ScreenHeader(title: _pageTitle(isAdmin))),
+                IconButton.filledTonal(
+                  tooltip: 'ตั้งค่าบัญชีและโปรไฟล์',
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: AppColors.brown,
+                    side: const BorderSide(color: AppColors.border),
+                  ),
+                  icon: const Icon(Icons.settings_outlined, size: 22),
+                  onPressed: () => _openSettingsSheet(context, store),
+                ),
+              ],
+            );
+
+        final body = SafeArea(
+          bottom: false,
+          child: activeAdminPage >= 0
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    GestureDetector(
-                      onTap: () => _pickProfilePhoto(context, store),
-                      child: Stack(
-                        children: [
-                          _ProfileAvatar(
-                            photoUrl: store.currentUser?.photoUrl ?? '',
-                          ),
-                          Positioned(
-                            right: 0,
-                            bottom: 0,
-                            child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                    color: AppColors.border, width: 1),
-                              ),
-                              child: const Icon(Icons.camera_alt_outlined,
-                                  size: 12, color: AppColors.brown),
-                            ),
-                          ),
-                        ],
-                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      child: buildHeaderRow(),
                     ),
-                    const SizedBox(width: 14),
+                    const Divider(height: 1, color: Color(0xFFEFE8DC)),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(store.currentUser?.name ?? 'ผู้ใช้งาน HUG JORN',
-                              style: const TextStyle(
-                                  fontSize: 17, fontWeight: FontWeight.w700)),
-                          Text(
-                              '${store.currentUser?.email ?? ''} · ${store.role.label}',
-                              style: const TextStyle(color: AppColors.muted)),
-                          if ((store.currentUser?.phone ?? '').isNotEmpty)
-                            Text(
-                              'โทร: ${store.currentUser!.phone}',
-                              style: const TextStyle(
-                                  fontSize: 12, color: AppColors.muted),
-                            ),
-                          const SizedBox(height: 6),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              if (store.currentUser?.authProvider == 'google')
-                                const TagChip(
-                                  'บัญชี Google',
-                                  color: Color(0xFFE3F2FD),
-                                ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: BoxDecoration(
-                                      color: store.firebaseReady
-                                          ? AppColors.green
-                                          : const Color(0xFFD9534F),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    store.firebaseReady
-                                        ? 'เชื่อมต่อ Firebase แล้ว (v2)'
-                                        : 'โหมดออฟไลน์',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.muted,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ],
+                      child: AdminPortalScreen(
+                        embedded: true,
+                        selectedMenu: activeAdminPage,
                       ),
                     ),
                   ],
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, kNavBarSpace),
+                  children: [
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Image.asset(
+                          'assets/images/logo.png',
+                          height: 74,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+                    buildHeaderRow(),
+                    const SizedBox(height: 14),
+                    AppCard(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          GestureDetector(
+                            onTap: () => _pickProfilePhoto(context, store),
+                            child: Stack(
+                              children: [
+                                _ProfileAvatar(
+                                  photoUrl: store.currentUser?.photoUrl ?? '',
+                                ),
+                                Positioned(
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                          color: AppColors.border, width: 1),
+                                    ),
+                                    child: const Icon(Icons.camera_alt_outlined,
+                                        size: 12, color: AppColors.brown),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                    store.currentUser?.name ??
+                                        'ผู้ใช้งาน HUG JORN',
+                                    style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700)),
+                                Text(
+                                    '${store.currentUser?.email ?? ''} · ${store.role.label}',
+                                    style:
+                                        const TextStyle(color: AppColors.muted)),
+                                if ((store.currentUser?.phone ?? '').isNotEmpty)
+                                  Text(
+                                    'โทร: ${store.currentUser!.phone}',
+                                    style: const TextStyle(
+                                        fontSize: 12, color: AppColors.muted),
+                                  ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    if (store.currentUser?.authProvider ==
+                                        'google')
+                                      const TagChip(
+                                        'บัญชี Google',
+                                        color: Color(0xFFE3F2FD),
+                                      ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: store.firebaseReady
+                                                ? AppColors.green
+                                                : const Color(0xFFD9534F),
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          store.firebaseReady
+                                              ? 'เชื่อมต่อ Firebase แล้ว (v2)'
+                                              : 'โหมดออฟไลน์',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: AppColors.muted,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // กล่องข้อความ / แชทสื่อสารระหว่างผู้ใช้–มูลนิธิ (สไลด์บทที่ 1)
+                    _MenuTile(
+                      icon: Icons.chat_bubble_outline,
+                      title: 'กล่องข้อความ / แชทประสานงาน',
+                      subtitle: store.chatRooms.isEmpty
+                          ? 'สื่อสารกับมูลนิธิหรือเจ้าของประกาศสัตว์หายแบบเรียลไทม์'
+                          : 'มีห้องสนทนา ${store.chatRooms.length} ห้อง · ล่าสุด: ${store.chatRooms.first.title}',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const ChatListScreen()),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    ..._roleSection(context, store),
+
+                    // มูลนิธิช่วยเหลือสัตว์จรจัดใกล้คุณ (จัดลำดับด้วยระยะทางใกล้ที่สุด + ความพร้อม)
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: FieldLabel('มูลนิธิช่วยเหลือสัตว์จรจัดใกล้คุณ'),
+                        ),
+                        DropdownButton<int>(
+                          value: _knnK,
+                          underline: const SizedBox.shrink(),
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.brown,
+                              fontWeight: FontWeight.w600),
+                          items: const [
+                            DropdownMenuItem(
+                                value: 1, child: Text('ใกล้สุด 1 แห่ง')),
+                            DropdownMenuItem(
+                                value: 3, child: Text('ใกล้สุด 3 แห่ง')),
+                            DropdownMenuItem(
+                                value: 5, child: Text('ใกล้สุด 5 แห่ง')),
+                            DropdownMenuItem(value: 0, child: Text('ทั้งหมด')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _knnK = v);
+                          },
+                        ),
+                      ],
+                    ),
+                    if (!store.hasRealLocation)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text(
+                            'พิกัดอ้างอิง: พื้นที่ ม.รามคำแหง หัวหมาก (เรียงตามระยะทางใกล้ที่สุด)',
+                            style: TextStyle(
+                                fontSize: 12, color: AppColors.muted)),
+                      ),
+                    if (knnFoundations.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Center(
+                          child: Text('ยังไม่มีมูลนิธิที่ผ่านการตรวจสอบในระบบ',
+                              style: TextStyle(color: AppColors.muted)),
+                        ),
+                      ),
+                    for (final m in knnFoundations)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _FoundationProfileCard(match: m),
+                      ),
+                  ],
+                ),
+        );
+
+        if (!isAdmin) return body;
+
+        return Scaffold(
+          key: _scaffoldKey,
+          backgroundColor: AppColors.cream,
+          drawer: Drawer(
+            width: 265,
+            backgroundColor: const Color(0xFFFAF7F0),
+            child: SafeArea(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(12, 4, 12, 10),
+                      child: Text(
+                        'เมนูหลัก Admin',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF8A7B6C),
+                        ),
+                      ),
+                    ),
+                    _adminDrawerTile(
+                      icon: Icons.person_outline,
+                      label: 'หน้าโปรไฟล์ของฉัน',
+                      selected: activeAdminPage == -1,
+                      onTap: () {
+                        setState(() => _adminPage = -1);
+                        Navigator.pop(context);
+                      },
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+                      child: Divider(height: 1, color: Color(0xFFEBE4D7)),
+                    ),
+                    for (final item in _adminMenuItems)
+                      _adminDrawerTile(
+                        icon: item.icon,
+                        label: item.label,
+                        selected: activeAdminPage == item.id,
+                        onTap: () {
+                          setState(() => _adminPage = item.id);
+                          Navigator.pop(context);
+                        },
+                      ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
+            ),
+          ),
+          body: body,
+        );
+      },
+    );
+  }
 
-              // กล่องข้อความ / แชทสื่อสารระหว่างผู้ใช้–มูลนิธิ (สไลด์บทที่ 1)
-              _MenuTile(
-                icon: Icons.chat_bubble_outline,
-                title: 'กล่องข้อความ / แชทประสานงาน',
-                subtitle: store.chatRooms.isEmpty
-                    ? 'สื่อสารกับมูลนิธิหรือเจ้าของประกาศสัตว์หายแบบเรียลไทม์'
-                    : 'มีห้องสนทนา ${store.chatRooms.length} ห้อง · ล่าสุด: ${store.chatRooms.first.title}',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const ChatListScreen()),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              ..._roleSection(context, store),
-
-              // มูลนิธิช่วยเหลือสัตว์จรจัดใกล้คุณ (จัดลำดับด้วยระยะทางใกล้ที่สุด + ความพร้อม)
-              Row(
-                children: [
-                  const Expanded(
-                    child: FieldLabel('มูลนิธิช่วยเหลือสัตว์จรจัดใกล้คุณ'),
-                  ),
-                  DropdownButton<int>(
-                    value: _knnK,
-                    underline: const SizedBox.shrink(),
-                    style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.brown,
-                        fontWeight: FontWeight.w600),
-                    items: const [
-                      DropdownMenuItem(value: 1, child: Text('ใกล้สุด 1 แห่ง')),
-                      DropdownMenuItem(value: 3, child: Text('ใกล้สุด 3 แห่ง')),
-                      DropdownMenuItem(value: 5, child: Text('ใกล้สุด 5 แห่ง')),
-                      DropdownMenuItem(value: 0, child: Text('ทั้งหมด')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _knnK = v);
-                    },
-                  ),
-                ],
-              ),
-              if (!store.hasRealLocation)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
+  Widget _adminDrawerTile({
+    required IconData icon,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: selected ? const Color(0xFFDDE7C7) : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(icon, size: 21, color: AppColors.brown),
+                const SizedBox(width: 12),
+                Expanded(
                   child: Text(
-                      'พิกัดอ้างอิง: พื้นที่ ม.รามคำแหง หัวหมาก (เรียงตามระยะทางใกล้ที่สุด)',
-                      style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                ),
-              if (knnFoundations.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Center(
-                    child: Text('ยังไม่มีมูลนิธิที่ผ่านการตรวจสอบในระบบ',
-                        style: TextStyle(color: AppColors.muted)),
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: AppColors.brown,
+                    ),
                   ),
                 ),
-              for (final m in knnFoundations)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _FoundationProfileCard(match: m),
-                ),
-            ],
-          );
-        },
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -294,30 +450,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final urgentAdmin = store.urgentFoundationCases().length;
         return [
           _MenuTile(
-            icon: Icons.admin_panel_settings_outlined,
-            title: 'เปิดหน้า Admin Portal (ระบบจัดการข้อมูล)',
-            subtitle:
-                'จัดการข้อมูลมูลนิธิ, ความพร้อม/ความจุ, ข้อมูลสัตว์ และผู้ใช้งาน',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => const AdminPortalScreen())),
-          ),
-          const SizedBox(height: 8),
-          _MenuTile(
             icon: Icons.emergency_outlined,
             title: 'ติดตามเคสเร่งด่วน (สีแดง) ถึงมูลนิธิ',
             subtitle:
                 'เคสสีแดงส่งถึงมูลนิธิ $urgentAdmin เคส · เคสบนแผนที่ทั้งหมด ${store.strays.length} เคส',
             onTap: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const FoundationCasesScreen())),
-          ),
-          const SizedBox(height: 8),
-          _MenuTile(
-            icon: Icons.list_alt_outlined,
-            title: 'รายการมูลนิธิในระบบ (แบบย่อ)',
-            subtitle:
-                'ทั้งหมด ${store.foundations.length} แห่ง · อนุมัติแล้ว ${store.approvedFoundations.length}',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => const FoundationAdminScreen())),
           ),
         ];
     }

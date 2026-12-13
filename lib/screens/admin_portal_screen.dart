@@ -12,9 +12,16 @@ import '../utils/format.dart';
 import '../widgets/common.dart';
 import 'map_screen.dart' show pinColor;
 
-/// หน้า Admin Portal แบบ Responsive (รองรับทั้งมือถือด้วย Drawer และจอใหญ่ด้วย Sidebar)
+/// หน้า Admin Portal แบบ Responsive (รองรับทั้งโหมดเต็มจอและโหมดฝังในหน้าโปรไฟล์)
 class AdminPortalScreen extends StatefulWidget {
-  const AdminPortalScreen({super.key});
+  const AdminPortalScreen({
+    super.key,
+    this.embedded = false,
+    this.selectedMenu,
+  });
+
+  final bool embedded;
+  final int? selectedMenu;
 
   @override
   State<AdminPortalScreen> createState() => _AdminPortalScreenState();
@@ -24,7 +31,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _store = AppStore.instance;
 
-  int _selectedMenu = 1; // 0=แดชบอร์ด, 1=มูลนิธิ, 2=สัตว์, 3=ผู้ใช้, 4=หาบ้าน
+  late int _selectedMenu = widget.selectedMenu ?? 1; // 0=แดชบอร์ด, 1=มูลนิธิ, 2=สัตว์, 3=ผู้ใช้, 4=หาบ้าน
   bool _isEditingForm = false; // แสดงฟอร์มเพิ่ม/แก้ไขมูลนิธิ
   Foundation? _editingFoundation;
   int _animalFilter = 0; // 0=ทั้งหมด, 1=สัตว์จรจัด, 2=สัตว์หาย
@@ -53,6 +60,18 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
     super.initState();
     _latCtrl.text = _store.userLocation.latitude.toStringAsFixed(5);
     _lngCtrl.text = _store.userLocation.longitude.toStringAsFixed(5);
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminPortalScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedMenu != null &&
+        widget.selectedMenu != oldWidget.selectedMenu) {
+      setState(() {
+        _selectedMenu = widget.selectedMenu!;
+        _isEditingForm = false;
+      });
+    }
   }
 
   @override
@@ -348,6 +367,23 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         return LayoutBuilder(
           builder: (context, constraints) {
             final isDesktop = constraints.maxWidth >= 768;
+
+            if (widget.embedded) {
+              return SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  isDesktop ? 28 : 16,
+                  8,
+                  isDesktop ? 28 : 16,
+                  112,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 880),
+                    child: _buildActivePage(isDesktop: isDesktop),
+                  ),
+                ),
+              );
+            }
 
             return Scaffold(
               key: _scaffoldKey,
