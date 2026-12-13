@@ -243,11 +243,70 @@ class StrayReport {
 
   String get title => 'พบ$typeLabel$description';
 
-  String get caseStatusLabel => switch (caseStatus) {
-        'in_progress' => 'กำลังเข้าช่วยเหลือ',
-        'helped' => 'ช่วยเหลือแล้ว',
-        _ => 'รอการช่วยเหลือ',
-      };
+  bool get isHelped =>
+      caseStatus == 'helped' ||
+      caseStatus == 'resolved' ||
+      caseStatus == 'closed';
+
+  bool get isInProgress => caseStatus == 'in_progress';
+
+  bool get isOpenCase => !isHelped && !isInProgress;
+
+  String get caseStatusLabel {
+    if (isHelped) return 'ช่วยเหลือแล้ว';
+    if (isInProgress) return 'กำลังเข้าช่วยเหลือ';
+    return 'รอการช่วยเหลือ';
+  }
+
+  StrayReport copyWith({
+    StrayStatus? status,
+    String? caseStatus,
+    int? confirmCount,
+    DateTime? lastVerifiedAt,
+    String? lastUpdatedByName,
+    String? assignedFoundationId,
+    String? assignedFoundationName,
+    String? handledByUid,
+    String? handledByName,
+    String? caseNote,
+  }) =>
+      StrayReport(
+        id: id,
+        type: type,
+        otherAnimalType: otherAnimalType,
+        description: description,
+        symptoms: symptoms,
+        status: status ?? this.status,
+        location: location,
+        reportedAt: reportedAt,
+        animalId: animalId,
+        age: age,
+        sex: sex,
+        bodySize: bodySize,
+        coatColor: coatColor,
+        pattern: pattern,
+        furLength: furLength,
+        earType: earType,
+        tailType: tailType,
+        caseStatus: caseStatus ?? this.caseStatus,
+        confirmCount: confirmCount ?? this.confirmCount,
+        lastVerifiedAt: lastVerifiedAt ?? this.lastVerifiedAt,
+        lastUpdatedByName: lastUpdatedByName ?? this.lastUpdatedByName,
+        assignedFoundationId:
+            assignedFoundationId ?? this.assignedFoundationId,
+        assignedFoundationName:
+            assignedFoundationName ?? this.assignedFoundationName,
+        handledByUid: handledByUid ?? this.handledByUid,
+        handledByName: handledByName ?? this.handledByName,
+        caseNote: caseNote ?? this.caseNote,
+        image: image,
+        images: images,
+        imageUrl: imageUrl,
+        imageUrls: imageUrls,
+        reportedByUid: reportedByUid,
+        reportedByName: reportedByName,
+        isSample: isSample,
+      );
 
   Map<String, dynamic> toMap() => {
         'type': type.name,

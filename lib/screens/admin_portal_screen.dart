@@ -231,7 +231,8 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
         _store.foundations.where((f) => !f.approved).length;
     final urgentStrays = _store.strays
         .where((s) =>
-            s.status == StrayStatus.malnourished || s.status.isRedCase)
+            !s.isHelped &&
+            (s.status == StrayStatus.malnourished || s.status.isRedCase))
         .length;
     return pendingFoundations + urgentStrays;
   }
@@ -240,7 +241,8 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
     final pending = _store.foundations.where((f) => !f.approved).toList();
     final needCare = _store.strays
         .where((s) =>
-            s.status == StrayStatus.malnourished || s.status.isRedCase)
+            !s.isHelped &&
+            (s.status == StrayStatus.malnourished || s.status.isRedCase))
         .toList();
 
     showModalBottomSheet(
@@ -1419,7 +1421,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700)),
                           Text(
-                            '${s.status.label} · แจ้งเมื่อ ${timeAgo(s.reportedAt)}',
+                            '${s.status.label} · ${s.caseStatusLabel} · แจ้งเมื่อ ${timeAgo(s.reportedAt)}',
                             style: const TextStyle(
                                 fontSize: 12, color: AppColors.muted),
                           ),

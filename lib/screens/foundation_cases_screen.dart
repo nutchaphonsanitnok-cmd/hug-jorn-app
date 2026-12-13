@@ -149,18 +149,16 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
           final urgentAssigned = _store.urgentFoundationCases();
           final allUrgent = _store.allUrgentCases();
           final openCount =
-              urgentAssigned.where((s) => s.caseStatus == 'open').length;
+              urgentAssigned.where((s) => s.isOpenCase).length;
           final inProgressCount =
-              urgentAssigned.where((s) => s.caseStatus == 'in_progress').length;
+              urgentAssigned.where((s) => s.isInProgress).length;
           final helpedCount =
-              urgentAssigned.where((s) => s.caseStatus == 'helped').length;
+              urgentAssigned.where((s) => s.isHelped).length;
 
           final visible = switch (_tab) {
-            0 => urgentAssigned.where((s) => s.caseStatus == 'open').toList(),
-            1 => urgentAssigned
-                .where((s) => s.caseStatus == 'in_progress')
-                .toList(),
-            2 => urgentAssigned.where((s) => s.caseStatus == 'helped').toList(),
+            0 => urgentAssigned.where((s) => s.isOpenCase).toList(),
+            1 => urgentAssigned.where((s) => s.isInProgress).toList(),
+            2 => urgentAssigned.where((s) => s.isHelped).toList(),
             _ => allUrgent,
           };
 
@@ -412,11 +410,11 @@ class _FoundationCaseCard extends StatelessWidget {
                 ),
                 TagChip(
                   report.caseStatusLabel,
-                  color: switch (report.caseStatus) {
-                    'helped' => const Color(0xFFDCF5E3),
-                    'in_progress' => const Color(0xFFFFF3C4),
-                    _ => const Color(0xFFE8F0FE),
-                  },
+                  color: report.isHelped
+                      ? const Color(0xFFDCF5E3)
+                      : (report.isInProgress
+                          ? const Color(0xFFFFF3C4)
+                          : const Color(0xFFE8F0FE)),
                 ),
               ],
             ),
@@ -483,11 +481,11 @@ class _FoundationCaseCard extends StatelessWidget {
                           ),
                           TagChip(
                             report.caseStatusLabel,
-                            color: switch (report.caseStatus) {
-                              'helped' => const Color(0xFFDCF5E3),
-                              'in_progress' => const Color(0xFFFFF3C4),
-                              _ => const Color(0xFFE8F0FE),
-                            },
+                            color: report.isHelped
+                                ? const Color(0xFFDCF5E3)
+                                : (report.isInProgress
+                                    ? const Color(0xFFFFF3C4)
+                                    : const Color(0xFFE8F0FE)),
                           ),
                         ],
                       ),
@@ -560,7 +558,7 @@ class _FoundationCaseCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (report.caseStatus == 'open')
+              if (report.isOpenCase)
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 38),
@@ -573,7 +571,7 @@ class _FoundationCaseCard extends StatelessWidget {
                   label: const Text('รับเคส/กำลังช่วย',
                       style: TextStyle(fontSize: 12.5)),
                 ),
-              if (report.caseStatus != 'helped')
+              if (!report.isHelped)
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 38),

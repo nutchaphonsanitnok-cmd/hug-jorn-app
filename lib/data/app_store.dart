@@ -1201,18 +1201,42 @@ class AppStore extends ChangeNotifier {
   }
 
   /// อัปเดตสถานะการช่วยเหลือเคสสัตว์จรจัด ('open' | 'in_progress' | 'helped')
-  /// พร้อมอัปเดตสภาพสัตว์ ([animalStatus]) เพื่อให้หมุดและป้ายบนแผนที่ตรงกับความจริง
+  /// พร้อมอัปเดตสภาพสัตว์ ([animalStatus]) เพื่อให้หมุดและป้ายทุกหน้าตรงกันทันที
   Future<String?> updateStrayCaseStatus(
     String id,
     String caseStatus, {
     String? caseNote,
     StrayStatus? animalStatus,
   }) async {
+    final me = currentUser;
+    final effectiveStatus =
+        animalStatus ?? (caseStatus == 'helped' ? StrayStatus.normal : null);
+    final isStaff =
+        me != null && (me.role == UserRole.foundation || me.role == UserRole.admin);
+    final handlerName = isStaff
+        ? (me.foundationName.isNotEmpty
+            ? '${me.name} (${me.foundationName})'
+            : me.name)
+        : null;
+
+    // อัปเดตหน่วยความจำทันทีเพื่อให้ทุกหน้า (แผนที่ / มูลนิธิ / แอดมิน / โปรไฟล์) ตรงกันทันที
+    final idx = strays.indexWhere((s) => s.id == id);
+    final previous = idx >= 0 ? strays[idx] : null;
+    if (idx >= 0) {
+      strays[idx] = strays[idx].copyWith(
+        caseStatus: caseStatus,
+        status: effectiveStatus,
+        caseNote: caseNote?.trim(),
+        lastVerifiedAt: DateTime.now(),
+        lastUpdatedByName: me?.name ?? 'ผู้ดูแล',
+        handledByUid: isStaff ? me.id : null,
+        handledByName: handlerName,
+      );
+      notifyListeners();
+    }
+
     if (!firebaseReady) return null;
     try {
-      final me = currentUser;
-      final effectiveStatus =
-          animalStatus ?? (caseStatus == 'helped' ? StrayStatus.normal : null);
       final payload = <String, dynamic>{
         'caseStatus': caseStatus,
         if (effectiveStatus != null) 'status': effectiveStatus.name,
@@ -1220,12 +1244,9 @@ class AppStore extends ChangeNotifier {
         'lastUpdatedByName': me?.name ?? 'ผู้ดูแล',
         'updatedAt': FieldValue.serverTimestamp(),
       };
-      if (me != null &&
-          (me.role == UserRole.foundation || me.role == UserRole.admin)) {
+      if (isStaff) {
         payload['handledByUid'] = me.id;
-        payload['handledByName'] = me.foundationName.isNotEmpty
-            ? '${me.name} (${me.foundationName})'
-            : me.name;
+        payload['handledByName'] = handlerName;
       }
       if (caseNote != null) {
         payload['caseNote'] = caseNote.trim();
@@ -1233,6 +1254,14 @@ class AppStore extends ChangeNotifier {
       await _db.collection('stray_reports').doc(id).update(payload);
       return null;
     } catch (e) {
+      // คืนค่าเดิมหากเขียน Firestore ไม่สำเร็จ
+      if (previous != null) {
+        final rollbackIdx = strays.indexWhere((s) => s.id == id);
+        if (rollbackIdx >= 0) {
+          strays[rollbackIdx] = previous;
+          notifyListeners();
+        }
+      }
       return 'อัปเดตสถานะเคสไม่สำเร็จ: $e';
     }
   }
@@ -1242,13 +1271,11 @@ class AppStore extends ChangeNotifier {
     final list = strays
         .where((s) =>
             (s.assignedFoundationId.isNotEmpty || s.handledByUid.isNotEmpty) &&
-            (s.status.isRedCase ||
-                s.caseStatus == 'in_progress' ||
-                s.caseStatus == 'helped'))
+            (s.status.isRedCase || s.isInProgress || s.isHelped))
         .toList();
     list.sort((a, b) {
-      final aDone = a.caseStatus == 'helped' ? 1 : 0;
-      final bDone = b.caseStatus == 'helped' ? 1 : 0;
+      final aDone = a.isHelped ? 1 : 0;
+      final bDone = b.isHelped ? 1 : 0;
       if (aDone != bDone) return aDone.compareTo(bDone);
       final aUrg = a.status == StrayStatus.urgent ? 0 : 1;
       final bUrg = b.status == StrayStatus.urgent ? 0 : 1;
@@ -1261,14 +1288,11 @@ class AppStore extends ChangeNotifier {
   /// เคสสีแดงทั้งหมดบนแผนที่ (รวมเคสเก่าที่ยังไม่ได้ผูกมูลนิธิและเคสที่ช่วยแล้ว)
   List<StrayReport> allUrgentCases() {
     final list = strays
-        .where((s) =>
-            s.status.isRedCase ||
-            s.caseStatus == 'in_progress' ||
-            s.caseStatus == 'helped')
+        .where((s) => s.status.isRedCase || s.isInProgress || s.isHelped)
         .toList();
     list.sort((a, b) {
-      final aDone = a.caseStatus == 'helped' ? 1 : 0;
-      final bDone = b.caseStatus == 'helped' ? 1 : 0;
+      final aDone = a.isHelped ? 1 : 0;
+      final bDone = b.isHelped ? 1 : 0;
       if (aDone != bDone) return aDone.compareTo(bDone);
       final aUrg = a.status == StrayStatus.urgent ? 0 : 1;
       final bUrg = b.status == StrayStatus.urgent ? 0 : 1;

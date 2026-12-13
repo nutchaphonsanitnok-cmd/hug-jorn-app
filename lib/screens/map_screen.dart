@@ -528,19 +528,20 @@ class _MapScreenState extends State<MapScreen> {
         final strays = _visibleStrays();
         final foundations = _visibleFoundations();
 
-        final selectedStray =
-            _selectedStray != null && strays.contains(_selectedStray)
-                ? _selectedStray
-                : null;
-        final selectedFoundation = _selectedFoundation != null &&
-                foundations.contains(_selectedFoundation)
-            ? _selectedFoundation
-            : null;
+        final selectedStray = _selectedStray == null
+            ? null
+            : strays.where((s) => s.id == _selectedStray!.id).firstOrNull;
+        final selectedFoundation = _selectedFoundation == null
+            ? null
+            : foundations
+                .where((f) => f.id == _selectedFoundation!.id)
+                .firstOrNull;
         final activeStray = selectedFoundation != null
             ? null
             : (selectedStray ?? (strays.isNotEmpty ? strays.first : null));
-        final activeStrayIndex =
-            activeStray != null ? strays.indexOf(activeStray) : -1;
+        final activeStrayIndex = activeStray != null
+            ? strays.indexWhere((s) => s.id == activeStray.id)
+            : -1;
 
         return Stack(
           children: [
@@ -1393,10 +1394,41 @@ class _StrayCard extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 3),
-                        Text(
-                          'ห่าง ${formatDistance(dist)} · ${timeAgo(report.reportedAt)}',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.muted),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: report.isHelped
+                                    ? const Color(0xFFDCF5E3)
+                                    : (report.isInProgress
+                                        ? const Color(0xFFFFF3C4)
+                                        : const Color(0xFFE8F0FE)),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                report.caseStatusLabel,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: report.isHelped
+                                      ? const Color(0xFF1E7E34)
+                                      : AppColors.brown,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'ห่าง ${formatDistance(dist)} · ${timeAgo(report.reportedAt)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 11.5, color: AppColors.muted),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -1688,9 +1720,11 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                         color: pinColor(current.status).withValues(alpha: 0.25)),
                     TagChip(
                       current.caseStatusLabel,
-                      color: current.caseStatus == 'helped'
+                      color: current.isHelped
                           ? const Color(0xFFDCF5E3)
-                          : const Color(0xFFE8F0FE),
+                          : (current.isInProgress
+                              ? const Color(0xFFFFF3C4)
+                              : const Color(0xFFE8F0FE)),
                     ),
                     TagChip(
                         'ห่าง ${formatDistance(store.distanceTo(current.location))}'),
@@ -1951,7 +1985,7 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                               ],
                               // ส่งเคสเฉพาะเคสสีแดง (บาดเจ็บ / ฉุกเฉิน) ที่ยังไม่ปิดเคสไปยังมูลนิธิใกล้สุดอันดับ 1 เท่านั้น
                               if (current.status.isRedCase &&
-                                  current.caseStatus != 'helped' &&
+                                  !current.isHelped &&
                                   m.rank == 1) ...[
                                 const SizedBox(height: 8),
                                 Row(

@@ -418,7 +418,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       case UserRole.foundation:
         final urgentSent = store.urgentFoundationCases();
         final openUrgent =
-            urgentSent.where((s) => s.caseStatus != 'helped').length;
+            urgentSent.where((s) => !s.isHelped).length;
         return [
           _MenuTile(
             icon: Icons.emergency_outlined,
