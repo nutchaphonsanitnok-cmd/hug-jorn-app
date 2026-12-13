@@ -390,20 +390,20 @@ class ViewModeTogglePill extends StatelessWidget {
     const selectedFg = Color(0xFF004A77);
     const unselectedFg = Color(0xFF1F1F1F);
     const borderColor = Color(0xFF747775);
-    const radius = BorderRadius.all(Radius.circular(18));
+    const height = 36.0;
+    const radius = BorderRadius.all(Radius.circular(height / 2));
 
-    return DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        border: Border.all(color: borderColor, width: 1.0),
+    return CustomPaint(
+      foregroundPainter: const _PillOutlinePainter(
+        color: borderColor,
+        strokeWidth: 1.2,
       ),
       child: ClipRRect(
         borderRadius: radius,
         child: Material(
           color: Colors.white,
           child: SizedBox(
-            height: 36,
+            height: height,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -418,8 +418,8 @@ class ViewModeTogglePill extends StatelessWidget {
                   onTap: () => onChanged(false),
                 ),
                 const VerticalDivider(
-                  width: 1,
-                  thickness: 1,
+                  width: 1.2,
+                  thickness: 1.2,
                   color: borderColor,
                 ),
                 _segment(
@@ -475,6 +475,41 @@ class ViewModeTogglePill extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PillOutlinePainter extends CustomPainter {
+  const _PillOutlinePainter({
+    required this.color,
+    required this.strokeWidth,
+  });
+
+  final Color color;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final inset = strokeWidth / 2;
+    final rect = Rect.fromLTWH(
+      inset,
+      inset,
+      size.width - strokeWidth,
+      size.height - strokeWidth,
+    );
+    final rrect = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(rect.height / 2),
+    );
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..isAntiAlias = true;
+    canvas.drawRRect(rrect, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PillOutlinePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.strokeWidth != strokeWidth;
 }
 
 /// เปิดดูรูปภาพสัตว์แบบเต็มจอ (สไลด์หลายรูป + ซูมเข้าออกได้ + แสดง/ซ่อนรายละเอียดด้านล่าง)
