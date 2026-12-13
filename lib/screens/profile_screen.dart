@@ -225,6 +225,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(height: 12),
 
+                    if (store.role == UserRole.foundation)
+                      _foundationVerificationBanner(store),
+
                     // กล่องข้อความ / แชทสื่อสารระหว่างผู้ใช้–มูลนิธิ (สไลด์บทที่ 1)
                     _MenuTile(
                       icon: Icons.chat_bubble_outline,
@@ -392,6 +395,49 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _foundationVerificationBanner(AppStore store) {
+    final myFoundation = store.currentUserFoundation;
+    final isVerifiedFoundation = myFoundation != null && myFoundation.approved;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isVerifiedFoundation
+            ? const Color(0xFFDCF5E3)
+            : const Color(0xFFFFF3C4),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isVerifiedFoundation
+                ? Icons.verified_outlined
+                : Icons.pending_actions_outlined,
+            size: 20,
+            color: isVerifiedFoundation
+                ? const Color(0xFF1E7E34)
+                : AppColors.brown,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              isVerifiedFoundation
+                  ? 'ยืนยันมูลนิธิแล้ว: ${myFoundation.name} (${myFoundation.licenseNo})'
+                  : 'บัญชีมูลนิธิอยู่ระหว่างรอผู้ดูแลระบบ (Admin) ตรวจสอบและอนุมัติใบอนุญาต',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: isVerifiedFoundation
+                    ? const Color(0xFF1E7E34)
+                    : AppColors.brown,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _roleSection(BuildContext context, AppStore store) {
     switch (store.role) {
       case UserRole.member:
@@ -417,50 +463,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 10),
         ];
       case UserRole.foundation:
-        final myFoundation = store.currentUserFoundation;
-        final isVerifiedFoundation = myFoundation != null && myFoundation.approved;
         final urgentSent = store.urgentFoundationCases();
         final openUrgent =
             urgentSent.where((s) => !s.isHelped).length;
         return [
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isVerifiedFoundation
-                  ? const Color(0xFFDCF5E3)
-                  : const Color(0xFFFFF3C4),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  isVerifiedFoundation
-                      ? Icons.verified_outlined
-                      : Icons.pending_actions_outlined,
-                  size: 20,
-                  color: isVerifiedFoundation
-                      ? const Color(0xFF1E7E34)
-                      : AppColors.brown,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    isVerifiedFoundation
-                        ? 'ยืนยันมูลนิธิแล้ว: ${myFoundation.name} (${myFoundation.licenseNo})'
-                        : 'บัญชีมูลนิธิอยู่ระหว่างรอผู้ดูแลระบบ (Admin) ตรวจสอบและอนุมัติใบอนุญาต',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: isVerifiedFoundation
-                          ? const Color(0xFF1E7E34)
-                          : AppColors.brown,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
           _MenuTile(
             icon: Icons.emergency_outlined,
             title: 'เคสเร่งด่วน (สีแดง) ที่ส่งให้มูลนิธิ',
