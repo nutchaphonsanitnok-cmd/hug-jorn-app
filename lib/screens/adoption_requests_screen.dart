@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_store.dart';
+import '../services/phone_launcher.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -12,19 +12,11 @@ class AdoptionRequestsScreen extends StatelessWidget {
   const AdoptionRequestsScreen({super.key});
 
   Future<void> _call(BuildContext context, String phone) async {
-    final clean = phone.replaceAll(RegExp(r'\D'), '');
-    final uri = Uri.parse('tel:$clean');
-    try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri);
-      } else if (context.mounted) {
-        showSnack(context, 'เบอร์ติดต่อผู้ขอรับเลี้ยง: $phone');
-      }
-    } catch (_) {
-      if (context.mounted) {
-        showSnack(context, 'เบอร์ติดต่อผู้ขอรับเลี้ยง: $phone');
-      }
-    }
+    await PhoneLauncher.call(
+      context,
+      phone,
+      contactName: 'ผู้ขอรับเลี้ยง',
+    );
   }
 
   @override

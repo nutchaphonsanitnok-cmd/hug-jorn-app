@@ -2,11 +2,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_store.dart';
 import '../models/models.dart';
 import '../services/map_launcher.dart';
+import '../services/phone_launcher.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -39,22 +39,11 @@ class _LostPetDetailScreenState extends State<LostPetDetailScreen> {
   }
 
   Future<void> _callOwner(BuildContext context) async {
-    final cleanPhone = pet.contact.replaceAll(RegExp(r'\D'), '');
-    final uri = Uri.parse('tel:$cleanPhone');
-
-    try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri);
-      } else {
-        if (context.mounted) {
-          showSnack(context, 'เปิดแอปโทรศัพท์ไม่สำเร็จ: โทร ${pet.contact}');
-        }
-      }
-    } catch (_) {
-      if (context.mounted) {
-        showSnack(context, 'โทรหาเจ้าของเบอร์: ${pet.contact}');
-      }
-    }
+    await PhoneLauncher.call(
+      context,
+      pet.contact,
+      contactName: pet.ownerName.isNotEmpty ? pet.ownerName : 'เจ้าของประกาศ',
+    );
   }
 
   Future<void> _shareAnnouncement(BuildContext context) async {
