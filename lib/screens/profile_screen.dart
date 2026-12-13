@@ -153,11 +153,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
               ..._roleSection(context, store),
 
-              // มูลนิธิช่วยเหลือสัตว์จรจัด (Mockup หน้า 15 + KNN หน้า 4 + ความพร้อม หน้า 5)
+              // มูลนิธิช่วยเหลือสัตว์จรจัดใกล้คุณ (จัดลำดับด้วยระยะทางใกล้ที่สุด + ความพร้อม)
               Row(
                 children: [
                   const Expanded(
-                    child: FieldLabel('มูลนิธิช่วยเหลือสัตว์จรจัด (KNN)'),
+                    child: FieldLabel('มูลนิธิช่วยเหลือสัตว์จรจัดใกล้คุณ'),
                   ),
                   DropdownButton<int>(
                     value: _knnK,
@@ -167,9 +167,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         color: AppColors.brown,
                         fontWeight: FontWeight.w600),
                     items: const [
-                      DropdownMenuItem(value: 1, child: Text('ใกล้สุด K=1')),
-                      DropdownMenuItem(value: 3, child: Text('ใกล้สุด K=3')),
-                      DropdownMenuItem(value: 5, child: Text('ใกล้สุด K=5')),
+                      DropdownMenuItem(value: 1, child: Text('ใกล้สุด 1 แห่ง')),
+                      DropdownMenuItem(value: 3, child: Text('ใกล้สุด 3 แห่ง')),
+                      DropdownMenuItem(value: 5, child: Text('ใกล้สุด 5 แห่ง')),
                       DropdownMenuItem(value: 0, child: Text('ทั้งหมด')),
                     ],
                     onChanged: (v) {
@@ -182,7 +182,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const Padding(
                   padding: EdgeInsets.only(bottom: 8),
                   child: Text(
-                      'พิกัดอ้างอิง: พื้นที่ ม.รามคำแหง หัวหมาก (จัดลำดับด้วย Haversine + KNN)',
+                      'พิกัดอ้างอิง: พื้นที่ ม.รามคำแหง หัวหมาก (เรียงตามระยะทางใกล้ที่สุด)',
                       style: TextStyle(fontSize: 12, color: AppColors.muted)),
                 ),
               if (knnFoundations.isEmpty)
@@ -229,16 +229,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     switch (store.role) {
       case UserRole.member:
         return [
-          Row(
-            children: [
-              _Stat('สัตว์จรที่แจ้ง', store.strays.length, AppColors.green),
-              const SizedBox(width: 10),
-              _Stat('ประกาศสัตว์หาย', store.lostPets.length, AppColors.yellow),
-              const SizedBox(width: 10),
-              _Stat('รอบ้านใหม่', store.adoptions.length, AppColors.pink),
-            ],
-          ),
-          const SizedBox(height: 14),
           const FieldLabel('สัตว์เลี้ยงของฉัน'),
           for (final p in store.userPets)
             Padding(
@@ -554,7 +544,7 @@ class _FoundationProfileCard extends StatelessWidget {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  TagChip('อันดับ #${match.rank} (KNN)',
+                  TagChip('ใกล้สุดอันดับ #${match.rank}',
                       color: const Color(0xFFE8F0FE)),
                   TagChip('ห่าง ${formatDistance(match.distanceMeters)}',
                       color: AppColors.yellow),
@@ -674,7 +664,7 @@ class _FoundationProfileCard extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                         fontSize: 13),
                   ),
-                  Text('#${match.rank} KNN',
+                  Text('อันดับ #${match.rank}',
                       style: const TextStyle(
                           fontSize: 10.5, color: AppColors.muted)),
                 ],
@@ -866,36 +856,6 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value, this.color);
-  final String label;
-  final int value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          children: [
-            Text('$value',
-                style:
-                    const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-            Text(label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12)),
-          ],
         ),
       ),
     );
