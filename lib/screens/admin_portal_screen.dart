@@ -1503,108 +1503,645 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
   }
 
   // --------------------------------------------------- 3. User Management
+  Widget _buildUserAvatar(AppUser u) {
+    final fallback = CircleAvatar(
+      backgroundColor: switch (u.role) {
+        UserRole.admin => AppColors.pink,
+        UserRole.foundation => AppColors.yellow,
+        UserRole.member => AppColors.green.withValues(alpha: 0.4),
+      },
+      child: const Icon(Icons.person, color: AppColors.brown),
+    );
+    if (u.photoUrl.isEmpty) return fallback;
+    if (u.photoUrl.startsWith('data:image')) {
+      final decoded = decodeDataUri(u.photoUrl);
+      if (decoded != null) {
+        return ClipOval(
+          child: Image.memory(decoded, width: 40, height: 40, fit: BoxFit.cover),
+        );
+      }
+      return fallback;
+    }
+    return ClipOval(
+      child: Image.network(
+        u.photoUrl,
+        width: 40,
+        height: 40,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => fallback,
+      ),
+    );
+  }
+
   Widget _buildUserManagement() {
+    final privilegedUsers = _store.registeredUsers
+        .where((u) =>
+            u.role == UserRole.admin || u.role == UserRole.foundation)
+        .toList()
+      ..sort((a, b) {
+        if (a.role == b.role) return a.name.compareTo(b.name);
+        return a.role == UserRole.admin ? -1 : 1;
+      });
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'จัดการผู้ใช้งาน (${_store.registeredUsers.length} บัญชี)',
-          style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: AppColors.brown),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Text(
+              'บัญชีผู้ดูแลและมูลนิธิ (${privilegedUsers.length} บัญชี)',
+              style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.brown),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                backgroundColor: const Color(0xFFBED37F),
+                foregroundColor: AppColors.brown,
+              ),
+              onPressed: () => _openGrantFoundationSheet(),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('เพิ่มสิทธิ์มูลนิธิ',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'แสดงเฉพาะบัญชีผู้ดูแลระบบ (Admin) และบัญชีมูลนิธิ กดปุ่ม "+" เพื่อตรวจสอบใบอนุญาตและให้สิทธิ์แก่บัญชีที่สมัครเข้ามา',
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
         ),
         const SizedBox(height: 14),
-        for (final u in _store.registeredUsers)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: AppCard(
-              child: Row(
-                children: [
-                  u.photoUrl.isNotEmpty
-                      ? ClipOval(
-                          child: Image.network(
-                            u.photoUrl,
-                            width: 40,
-                            height: 40,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => CircleAvatar(
-                              backgroundColor: switch (u.role) {
-                                UserRole.admin => AppColors.pink,
-                                UserRole.foundation => AppColors.yellow,
-                                UserRole.member =>
-                                  AppColors.green.withValues(alpha: 0.4),
-                              },
-                              child: const Icon(Icons.person,
-                                  color: AppColors.brown),
-                            ),
-                          ),
-                        )
-                      : CircleAvatar(
-                          backgroundColor: switch (u.role) {
-                            UserRole.admin => AppColors.pink,
-                            UserRole.foundation => AppColors.yellow,
-                            UserRole.member =>
-                              AppColors.green.withValues(alpha: 0.4),
-                          },
-                          child: const Icon(Icons.person,
-                              color: AppColors.brown),
-                        ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
+        if (privilegedUsers.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('ยังไม่มีบัญชีผู้ดูแลหรือมูลนิธิ')),
+          ),
+        for (final u in privilegedUsers) ...[
+          () {
+            final linkedFoundation =
+                u.role == UserRole.foundation ? _store.foundationForUser(u) : null;
+            final isVerified =
+                linkedFoundation != null && linkedFoundation.approved;
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: AppCard(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(u.name,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w700)),
-                        Text(
-                          u.email + (u.phone.isNotEmpty ? ' · ${u.phone}' : ''),
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.muted),
+                        _buildUserAvatar(u),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(u.name,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 15)),
+                              Text(
+                                u.email +
+                                    (u.phone.isNotEmpty ? ' · ${u.phone}' : ''),
+                                style: const TextStyle(
+                                    fontSize: 12, color: AppColors.muted),
+                              ),
+                              if (u.role == UserRole.foundation) ...[
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (isVerified)
+                                      TagChip(
+                                        '✓ อนุมัติแล้ว: ${linkedFoundation.name} (${linkedFoundation.licenseNo})',
+                                        color: const Color(0xFFDCF5E3),
+                                      )
+                                    else if (linkedFoundation != null)
+                                      TagChip(
+                                        'รออนุมัติใบอนุญาต: ${linkedFoundation.name}',
+                                        color: const Color(0xFFFFF3C4),
+                                      )
+                                    else
+                                      TagChip(
+                                        u.foundationName.isNotEmpty
+                                            ? 'รอผูก/ตรวจใบอนุญาต: ${u.foundationName}'
+                                            : 'ยังไม่ผูกข้อมูลมูลนิธิ / รอตรวจใบอนุญาต',
+                                        color: const Color(0xFFFFEAEA),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                        if (u.foundationName.isNotEmpty)
-                          Text('สังกัด: ${u.foundationName}',
-                              style: const TextStyle(
-                                  fontSize: 11, color: AppColors.muted)),
+                        PopupMenuButton<UserRole>(
+                          tooltip: 'เปลี่ยนสิทธิ์บัญชี',
+                          onSelected: (newRole) async {
+                            final err =
+                                await _store.updateUserRole(u.id, newRole);
+                            if (mounted) {
+                              showSnack(
+                                context,
+                                err ??
+                                    (newRole == UserRole.member
+                                        ? 'ถอนสิทธิ์ของ ${u.name} กลับเป็นสมาชิกทั่วไปแล้ว'
+                                        : 'เปลี่ยนสิทธิ์ของ ${u.name} เป็น "${newRole.label}" แล้ว'),
+                              );
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: UserRole.admin,
+                              child: Text('ผู้ดูแลระบบ (Admin)'),
+                            ),
+                            PopupMenuItem(
+                              value: UserRole.foundation,
+                              child: Text('เจ้าหน้าที่มูลนิธิ'),
+                            ),
+                            PopupMenuItem(
+                              value: UserRole.member,
+                              child: Text('ถอนสิทธิ์ (กลับเป็นสมาชิกทั่วไป)'),
+                            ),
+                          ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TagChip(
+                                u.role.label,
+                                color: u.role == UserRole.admin
+                                    ? AppColors.pink
+                                    : AppColors.olive,
+                              ),
+                              const SizedBox(width: 2),
+                              const Icon(Icons.arrow_drop_down,
+                                  size: 18, color: AppColors.muted),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                  PopupMenuButton<UserRole>(
-                    tooltip: 'เปลี่ยนสิทธิ์ผู้ใช้',
-                    onSelected: (newRole) async {
-                      final err = await _store.updateUserRole(u.id, newRole);
-                      if (mounted) {
-                        showSnack(
-                          context,
-                          err ??
-                              'เปลี่ยนสิทธิ์ของ ${u.name} เป็น "${newRole.label}" แล้ว',
-                        );
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      for (final r in UserRole.values)
-                        PopupMenuItem(
-                          value: r,
-                          child: Text(r.label),
+                    if (u.role == UserRole.foundation) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          foregroundColor: AppColors.brown,
+                          side: const BorderSide(color: AppColors.border),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12)),
                         ),
+                        onPressed: () =>
+                            _openGrantFoundationSheet(preselectedUser: u),
+                        icon: Icon(
+                          isVerified
+                              ? Icons.verified_outlined
+                              : Icons.fact_check_outlined,
+                          size: 16,
+                          color: isVerified
+                              ? const Color(0xFF1E7E34)
+                              : AppColors.berry,
+                        ),
+                        label: Text(
+                          isVerified
+                              ? 'แก้ไข/ตรวจสอบข้อมูลมูลนิธิที่ผูกบัญชี'
+                              : 'ตรวจสอบใบอนุญาตและอนุมัติมูลนิธิ',
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
                     ],
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TagChip(u.role.label, color: AppColors.olive),
-                        const SizedBox(width: 4),
-                        const Icon(Icons.arrow_drop_down,
-                            size: 18, color: AppColors.muted),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ),
+            );
+          }(),
+        ],
       ],
     );
+  }
+
+  /// หน้าต่างสำหรับ Admin เพิ่มสิทธิ์มูลนิธิให้บัญชีที่สมัครเข้ามา พร้อมตรวจสอบและอนุมัติใบอนุญาต
+  Future<void> _openGrantFoundationSheet({AppUser? preselectedUser}) async {
+    final candidates = _store.registeredUsers
+        .where((u) => u.role != UserRole.admin)
+        .toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+
+    if (preselectedUser == null && candidates.isEmpty) {
+      showSnack(context, 'ยังไม่มีบัญชีผู้ใช้ที่สมัครเข้ามาในระบบ');
+      return;
+    }
+
+    AppUser? selectedUser = preselectedUser ??
+        candidates.where((u) => u.role == UserRole.member).firstOrNull ??
+        candidates.first;
+    final existingForUser = _store.foundationForUser(selectedUser);
+
+    var createNewFoundation =
+        existingForUser == null && _store.foundations.isEmpty;
+    String? selectedFoundationId =
+        existingForUser?.id ?? _store.foundations.firstOrNull?.id;
+    var approveLicense = existingForUser?.approved ?? true;
+    var searchText = '';
+    var saving = false;
+
+    final fNameCtrl = TextEditingController(
+      text: existingForUser?.name ??
+          (selectedUser.foundationName.isNotEmpty
+              ? selectedUser.foundationName
+              : ''),
+    );
+    final fLicenseCtrl =
+        TextEditingController(text: existingForUser?.licenseNo ?? '');
+    final fAddressCtrl =
+        TextEditingController(text: existingForUser?.address ?? '');
+    final fPhoneCtrl = TextEditingController(
+        text: existingForUser?.phone.isNotEmpty == true
+            ? existingForUser!.phone
+            : selectedUser.phone);
+    Uint8List? docBytes;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final filteredCandidates = searchText.trim().isEmpty
+              ? candidates
+              : candidates
+                  .where((u) =>
+                      u.name.toLowerCase().contains(searchText.toLowerCase()) ||
+                      u.email.toLowerCase().contains(searchText.toLowerCase()))
+                  .toList();
+
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.9,
+              ),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                    20, 14, 20, MediaQuery.of(ctx).viewInsets.bottom + 18),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: AppColors.border,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        preselectedUser != null
+                            ? 'ตรวจสอบใบอนุญาตและผูกมูลนิธิ'
+                            : 'เพิ่มสิทธิ์บัญชีมูลนิธิ',
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'เลือกบัญชีที่สมัครเข้ามา ตรวจสอบความถูกต้องของมูลนิธิและใบอนุญาต แล้วกดยืนยันให้สิทธิ์',
+                        style:
+                            TextStyle(fontSize: 12, color: AppColors.muted),
+                      ),
+                      const FieldLabel('1. บัญชีผู้ใช้ที่จะให้สิทธิ์มูลนิธิ'),
+                      if (preselectedUser != null)
+                        AppCard(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
+                              _buildUserAvatar(preselectedUser),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(preselectedUser.name,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700)),
+                                    Text(preselectedUser.email,
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.muted)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        TextField(
+                          onChanged: (v) =>
+                              setSheetState(() => searchText = v),
+                          decoration: const InputDecoration(
+                            hintText: 'ค้นหาชื่อหรืออีเมลผู้สมัคร...',
+                            prefixIcon: Icon(Icons.search, size: 18),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 165),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: filteredCandidates.isEmpty
+                              ? const Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(16),
+                                    child: Text('ไม่พบบัญชีที่ค้นหา',
+                                        style:
+                                            TextStyle(color: AppColors.muted)),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  shrinkWrap: true,
+                                  itemCount: filteredCandidates.length,
+                                  separatorBuilder: (_, __) => const Divider(
+                                      height: 1, color: Color(0xFFF0EBE1)),
+                                  itemBuilder: (_, i) {
+                                    final u = filteredCandidates[i];
+                                    final isSel = selectedUser?.id == u.id;
+                                    return ListTile(
+                                      dense: true,
+                                      selected: isSel,
+                                      selectedTileColor:
+                                          const Color(0xFFE8F0D8),
+                                      leading: Icon(
+                                        isSel
+                                            ? Icons.radio_button_checked
+                                            : Icons.radio_button_off,
+                                        size: 19,
+                                        color: isSel
+                                            ? const Color(0xFF1E7E34)
+                                            : AppColors.muted,
+                                      ),
+                                      title: Text(u.name,
+                                          style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600)),
+                                      subtitle: Text(
+                                        '${u.email} (${u.role.label})',
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                      onTap: () => setSheetState(() {
+                                        selectedUser = u;
+                                        final f = _store.foundationForUser(u);
+                                        if (f != null) {
+                                          selectedFoundationId = f.id;
+                                          fNameCtrl.text = f.name;
+                                          fLicenseCtrl.text = f.licenseNo;
+                                          fAddressCtrl.text = f.address;
+                                          fPhoneCtrl.text = f.phone;
+                                          approveLicense = f.approved;
+                                        } else {
+                                          fNameCtrl.text = u.foundationName;
+                                          fPhoneCtrl.text = u.phone;
+                                        }
+                                      }),
+                                    );
+                                  },
+                                ),
+                        ),
+                      ],
+                      const FieldLabel('2. ข้อมูลมูลนิธิและใบอนุญาต'),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          if (_store.foundations.isNotEmpty)
+                            ChoiceChip(
+                              label: const Text('ผูกกับมูลนิธิที่มีในระบบ'),
+                              selected: !createNewFoundation,
+                              onSelected: (_) => setSheetState(
+                                  () => createNewFoundation = false),
+                            ),
+                          ChoiceChip(
+                            label: const Text('สร้างข้อมูลมูลนิธิใหม่'),
+                            selected: createNewFoundation,
+                            onSelected: (_) => setSheetState(
+                                () => createNewFoundation = true),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (!createNewFoundation) ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: _store.foundations
+                                  .any((f) => f.id == selectedFoundationId)
+                              ? selectedFoundationId
+                              : _store.foundations.firstOrNull?.id,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'เลือกมูลนิธิ',
+                            isDense: true,
+                          ),
+                          items: [
+                            for (final f in _store.foundations)
+                              DropdownMenuItem(
+                                value: f.id,
+                                child: Text(
+                                  '${f.name} (${f.licenseNo.isEmpty ? 'ไม่มีเลขใบอนุญาต' : f.licenseNo})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) => setSheetState(() {
+                            selectedFoundationId = v;
+                            final f =
+                                v != null ? _store.foundationById(v) : null;
+                            if (f != null) approveLicense = f.approved;
+                          }),
+                        ),
+                      ] else ...[
+                        TextField(
+                          controller: fNameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'ชื่อมูลนิธิ *',
+                            hintText: 'เช่น มูลนิธิรักษ์สัตว์หัวหมาก',
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: fLicenseCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'เลขที่ใบอนุญาต *',
+                            hintText: 'เช่น มน.0123/2569',
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: fAddressCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'ที่ตั้งมูลนิธิ *',
+                            hintText: 'เช่น แขวงหัวหมาก เขตบางกะปิ กรุงเทพฯ',
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: fPhoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'เบอร์โทรติดต่อมูลนิธิ',
+                            hintText: '02-xxx-xxxx หรือ 08x-xxx-xxxx',
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await ImagePicker().pickImage(
+                              source: ImageSource.gallery,
+                              maxWidth: 1280,
+                              imageQuality: 85,
+                            );
+                            if (picked != null) {
+                              final b = await picked.readAsBytes();
+                              setSheetState(() => docBytes = b);
+                            }
+                          },
+                          icon: Icon(
+                            docBytes != null
+                                ? Icons.check_circle
+                                : Icons.upload_file_outlined,
+                            size: 18,
+                          ),
+                          label: Text(docBytes != null
+                              ? 'แนบเอกสารใบอนุญาตแล้ว'
+                              : 'แนบรูปเอกสารใบอนุญาต (ไม่บังคับ)'),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        activeTrackColor: AppColors.green,
+                        title: const Text(
+                          'ตรวจสอบแล้วว่ามูลนิธิมีอยู่จริง / ใบอนุญาตผ่าน',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'เมื่อเปิดอนุมัติ บัญชีนี้จะสร้างประกาศหาบ้านในนามมูลนิธินี้ได้ทันที',
+                          style: TextStyle(fontSize: 11.5),
+                        ),
+                        value: approveLicense,
+                        onChanged: (v) =>
+                            setSheetState(() => approveLicense = v),
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final targetUser = selectedUser;
+                                if (targetUser == null) return;
+
+                                Foundation foundationToSave;
+                                if (!createNewFoundation) {
+                                  final existing = selectedFoundationId != null
+                                      ? _store
+                                          .foundationById(selectedFoundationId!)
+                                      : null;
+                                  if (existing == null) {
+                                    showSnack(context, 'กรุณาเลือกมูลนิธิ');
+                                    return;
+                                  }
+                                  foundationToSave = existing.copyWith(
+                                    approved: approveLicense,
+                                    createdByUid: targetUser.id,
+                                  );
+                                } else {
+                                  if (fNameCtrl.text.trim().isEmpty ||
+                                      fLicenseCtrl.text.trim().isEmpty ||
+                                      fAddressCtrl.text.trim().isEmpty) {
+                                    showSnack(context,
+                                        'กรุณากรอกชื่อมูลนิธิ เลขที่ใบอนุญาต และที่ตั้ง');
+                                    return;
+                                  }
+                                  foundationToSave = Foundation(
+                                    id: _store.newId('f'),
+                                    name: fNameCtrl.text.trim(),
+                                    licenseNo: fLicenseCtrl.text.trim(),
+                                    address: fAddressCtrl.text.trim(),
+                                    email: targetUser.email,
+                                    phone: fPhoneCtrl.text.trim(),
+                                    location: _store.userLocation,
+                                    approved: approveLicense,
+                                    document: docBytes,
+                                    createdByUid: targetUser.id,
+                                  );
+                                }
+
+                                setSheetState(() => saving = true);
+                                final err = await _store.grantFoundationAccess(
+                                  user: targetUser,
+                                  foundation: foundationToSave,
+                                );
+                                if (!ctx.mounted) return;
+                                setSheetState(() => saving = false);
+                                if (err != null) {
+                                  showSnack(ctx, err);
+                                  return;
+                                }
+                                Navigator.pop(ctx);
+                                if (mounted) {
+                                  showSnack(
+                                    context,
+                                    'ให้สิทธิ์บัญชีมูลนิธิแก่ ${targetUser.name} (${foundationToSave.name}) เรียบร้อยแล้ว',
+                                  );
+                                }
+                              },
+                        icon: saving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.verified_outlined, size: 18),
+                        label: const Text('ยืนยันและให้สิทธิ์บัญชีมูลนิธิ'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ).whenComplete(() {
+      fNameCtrl.dispose();
+      fLicenseCtrl.dispose();
+      fAddressCtrl.dispose();
+      fPhoneCtrl.dispose();
+    });
   }
 
   // ------------------------------------------------ 4. Adoption Management

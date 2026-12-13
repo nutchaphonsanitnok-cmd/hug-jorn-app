@@ -39,8 +39,17 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   @override
   void initState() {
     super.initState();
+    final isAdmin = _store.role == UserRole.admin;
+    final myFoundation = _store.currentUserFoundation;
     final approved = _store.approvedFoundations;
-    if (approved.isNotEmpty) _foundationId = approved.first.id;
+
+    if (!isAdmin) {
+      // บัญชีมูลนิธิ: ดึงข้อมูลมูลนิธิจากบัญชีของตนเองโดยตรง (ห้ามเลือกมูลนิธิอื่น)
+      _foundationId =
+          (myFoundation != null && myFoundation.approved) ? myFoundation.id : null;
+    } else if (approved.isNotEmpty) {
+      _foundationId = approved.first.id;
+    }
 
     final s = widget.fromStrayReport;
     if (s != null) {
@@ -62,7 +71,8 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
       _health.text = notes.join(' · ');
       _images = [...s.allImages];
       _existingImageUrls = [...s.allImageUrls];
-      if (s.assignedFoundationId.isNotEmpty &&
+      if (isAdmin &&
+          s.assignedFoundationId.isNotEmpty &&
           approved.any((f) => f.id == s.assignedFoundationId)) {
         _foundationId = s.assignedFoundationId;
       }
@@ -152,17 +162,48 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isAdmin = _store.role == UserRole.admin;
+    final myFoundation = _store.currentUserFoundation;
     final approved = _store.approvedFoundations;
+    final canPost = isAdmin
+        ? approved.isNotEmpty
+        : (myFoundation != null && myFoundation.approved);
+
+    if (!isAdmin && myFoundation != null && myFoundation.approved) {
+      _foundationId = myFoundation.id;
+    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('เพิ่มประกาศหาบ้าน')),
-      body: approved.isEmpty
-          ? const Center(
+      body: !canPost
+          ? Center(
               child: Padding(
-                padding: EdgeInsets.all(32),
-                child: Text(
-                  'บัญชีมูลนิธิของคุณยังไม่ได้รับการยืนยันตัวตนจากผู้ดูแลระบบ\nจึงยังไม่สามารถสร้างประกาศได้',
-                  textAlign: TextAlign.center,
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.verified_user_outlined,
+                        size: 56, color: AppColors.muted),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'บัญชีมูลนิธิของคุณอยู่ระหว่างรอการตรวจสอบ',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.brown,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      myFoundation == null
+                          ? 'กรุณาให้ผู้ดูแลระบบ (Admin) ตรวจสอบตัวตนและผูกข้อมูลมูลนิธิพร้อมใบอนุญาตให้กับบัญชี (${_store.currentUser?.email ?? ''}) ก่อนจึงจะสามารถสร้างประกาศหาบ้านได้'
+                          : 'มูลนิธิ "${myFoundation.name}" ยังรอการอนุมัติใบอนุญาตจากผู้ดูแลระบบ (Admin) จึงยังไม่สามารถสร้างประกาศหาบ้านได้',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 13, color: AppColors.muted),
+                    ),
+                  ],
                 ),
               ),
             )
@@ -198,19 +239,71 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
                       ),
                     ),
                   const FieldLabel('ในนามมูลนิธิ'),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final f in approved)
-                        ChoiceChip(
-                          label: Text(f.name),
-                          selected: _foundationId == f.id,
-                          onSelected: (_) =>
-                              setState(() => _foundationId = f.id),
-                        ),
-                    ],
-                  ),
+                  if (!isAdmin && myFoundation != null)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFBED37F)),
+                      ),
+                      child: Row(
+                        children: [
+                          const CircleAvatar(
+                            radius: 20,
+                            backgroundColor: Color(0xFFDCF5E3),
+                            child: Icon(Icons.verified,
+                                color: Color(0xFF1E7E34), size: 20),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  myFoundation.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                    color: AppColors.brown,
+                                  ),
+                                ),
+                                Text(
+                                  'ใบอนุญาต: ${myFoundation.licenseNo} · ผ่านการตรวจสอบแล้ว',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF1E7E34),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (myFoundation.address.isNotEmpty)
+                                  Text(
+                                    myFoundation.address,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final f in approved)
+                          ChoiceChip(
+                            label: Text(f.name),
+                            selected: _foundationId == f.id,
+                            onSelected: (_) =>
+                                setState(() => _foundationId = f.id),
+                          ),
+                      ],
+                    ),
                   const FieldLabel('รูปภาพสัตว์ * (เพิ่มได้สูงสุด 5 รูป)'),
                   MultiImagePickBox(
                     images: _images,

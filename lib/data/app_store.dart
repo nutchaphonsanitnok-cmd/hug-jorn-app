@@ -856,13 +856,65 @@ class AppStore extends ChangeNotifier {
   Future<String?> updateUserRole(String uid, UserRole newRole) async {
     if (!firebaseReady) return 'ยังไม่ได้เชื่อมต่อ Firebase';
     try {
-      await _db.collection('users').doc(uid).update({
+      final payload = <String, dynamic>{
         'role': newRole.name,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+      if (newRole == UserRole.member) {
+        payload['foundationId'] = '';
+      }
+      await _db.collection('users').doc(uid).update(payload);
+      return null;
+    } catch (e) {
+      return 'อัปเดตบทบาทไม่สำเร็จ: $e';
+    }
+  }
+
+  /// ค้นหาข้อมูลมูลนิธิที่ผูกอยู่กับบัญชีผู้ใช้ (ใช้ในหน้าเพิ่มประกาศหาบ้านและหน้าโปรไฟล์)
+  Foundation? foundationForUser(AppUser? user) {
+    if (user == null) return null;
+    if (user.foundationId.isNotEmpty) {
+      final byId = foundationById(user.foundationId);
+      if (byId != null) return byId;
+    }
+    for (final f in foundations) {
+      if (f.createdByUid.isNotEmpty && f.createdByUid == user.id) return f;
+    }
+    final userEmail = user.email.trim().toLowerCase();
+    if (userEmail.isNotEmpty) {
+      for (final f in foundations) {
+        if (f.email.trim().toLowerCase() == userEmail) return f;
+      }
+    }
+    final fname = user.foundationName.trim();
+    if (fname.isNotEmpty) {
+      for (final f in foundations) {
+        if (f.name.trim() == fname) return f;
+      }
+    }
+    return null;
+  }
+
+  Foundation? get currentUserFoundation => foundationForUser(currentUser);
+
+  /// Admin ตรวจสอบใบอนุญาต/ข้อมูลมูลนิธิ และอนุมัติให้สิทธิ์บัญชีผู้ใช้เป็นบัญชีมูลนิธิ
+  Future<String?> grantFoundationAccess({
+    required AppUser user,
+    required Foundation foundation,
+  }) async {
+    if (!firebaseReady) return 'ยังไม่ได้เชื่อมต่อ Firebase';
+    final fErr = await saveFoundation(foundation);
+    if (fErr != null) return fErr;
+    try {
+      await _db.collection('users').doc(user.id).update({
+        'role': UserRole.foundation.name,
+        'foundationId': foundation.id,
+        'foundationName': foundation.name,
         'updatedAt': FieldValue.serverTimestamp(),
       });
       return null;
     } catch (e) {
-      return 'อัปเดตบทบาทไม่สำเร็จ: $e';
+      return 'ให้สิทธิ์บัญชีมูลนิธิไม่สำเร็จ: $e';
     }
   }
 
