@@ -20,6 +20,7 @@ dependencies:
   firebase_auth: ^5.7.0    # ระบบยืนยันตัวตน Firebase Authentication (บทที่ 2.7.4.1)
   cloud_firestore: ^5.6.12  # ฐานข้อมูล Cloud Firestore แบบ Real-time (บทที่ 3.3.1)
   firebase_storage: ^12.4.4 # คลังจัดเก็บรูปภาพ Firebase Storage (บทที่ 3.3.2)
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   flutter_test:

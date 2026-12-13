@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../data/app_store.dart';
 import '../models/models.dart';
 import '../services/map_launcher.dart';
+import '../services/saved_accounts_service.dart';
 import '../theme.dart';
 import '../utils/haversine.dart';
 import '../widgets/common.dart';
@@ -690,55 +691,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _openSwitchAccountDialog(BuildContext context, AppStore store) {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: AppColors.cream,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  'เปลี่ยนบัญชีผู้ใช้',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-                ),
-              ),
-              const SizedBox(height: 6),
-              ListTile(
-                leading: const Icon(Icons.g_mobiledata,
-                    size: 28, color: Color(0xFF4285F4)),
-                title: const Text('สลับเป็นบัญชี Google อื่น'),
-                subtitle: const Text('เลือกบัญชี Google ใหม่ได้ทันที'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  final res = await store.switchGoogleAccount();
-                  if (!context.mounted) return;
-                  if (res.error != null) {
-                    showSnack(context, res.error!);
-                  } else if (!res.redirected) {
-                    showSnack(context, 'สลับบัญชี Google เรียบร้อยแล้ว');
-                  }
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.login_outlined, color: AppColors.brown),
-                title: const Text('เข้าสู่ระบบด้วยอีเมล / บัญชีอื่น'),
-                subtitle: const Text('ออกจากบัญชีนี้เพื่อไปหน้าเข้าสู่ระบบ'),
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await store.logout();
-                  if (context.mounted) {
-                    showSnack(context, 'พร้อมเข้าสู่ระบบด้วยบัญชีใหม่แล้ว');
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
+      builder: (_) => _SwitchAccountSheet(
+        store: store,
+        parentContext: context,
       ),
     );
   }
@@ -1411,6 +1370,338 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SwitchAccountSheet extends StatefulWidget {
+  const _SwitchAccountSheet({
+    required this.store,
+    required this.parentContext,
+  });
+
+  final AppStore store;
+  final BuildContext parentContext;
+
+  @override
+  State<_SwitchAccountSheet> createState() => _SwitchAccountSheetState();
+}
+
+class _SwitchAccountSheetState extends State<_SwitchAccountSheet> {
+  String? _switchingEmail;
+
+  Future<void> _switchTo(SavedAccount account) async {
+    final activeEmail =
+        widget.store.currentUser?.email.trim().toLowerCase() ?? '';
+    if (activeEmail == account.email.trim().toLowerCase()) {
+      Navigator.pop(context);
+      return;
+    }
+
+    setState(() => _switchingEmail = account.email);
+    final res = await widget.store.switchToSavedAccount(account);
+    if (!mounted) return;
+    setState(() => _switchingEmail = null);
+
+    if (res.needsPassword) {
+      await _promptPasswordForAccount(account, initialError: res.error);
+      return;
+    }
+
+    if (res.error != null) {
+      if (widget.parentContext.mounted) {
+        showSnack(widget.parentContext, res.error!);
+      }
+      return;
+    }
+
+    Navigator.pop(context);
+    if (!res.redirected && widget.parentContext.mounted) {
+      showSnack(
+        widget.parentContext,
+        'สลับไปยังบัญชี ${account.name} (${account.role.label}) แล้ว',
+      );
+    }
+  }
+
+  Future<void> _promptPasswordForAccount(
+    SavedAccount account, {
+    String? initialError,
+  }) async {
+    final passCtrl = TextEditingController();
+    var obscure = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.cream,
+          title: Text('เข้าสู่ระบบ ${account.name}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                account.email,
+                style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+              ),
+              if (initialError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  initialError,
+                  style: const TextStyle(
+                      fontSize: 12, color: Color(0xFFD9534F)),
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(
+                controller: passCtrl,
+                obscureText: obscure,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'รหัสผ่าน (กรอกครั้งเดียว ระบบจะจำไว้ให้)',
+                  suffixIcon: IconButton(
+                    icon: Icon(obscure
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined),
+                    onPressed: () => setDialogState(() => obscure = !obscure),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('ยกเลิก'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(110, 42)),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('เข้าสู่ระบบ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final pass = passCtrl.text;
+    passCtrl.dispose();
+    if (confirmed != true || pass.isEmpty || !mounted) return;
+
+    setState(() => _switchingEmail = account.email);
+    final err = await widget.store.login(account.email, pass);
+    if (!mounted) return;
+    setState(() => _switchingEmail = null);
+    if (err != null) {
+      if (widget.parentContext.mounted) showSnack(widget.parentContext, err);
+      return;
+    }
+    Navigator.pop(context);
+    if (widget.parentContext.mounted) {
+      showSnack(
+        widget.parentContext,
+        'สลับไปยังบัญชี ${account.name} แล้ว (จำบัญชีไว้สำหรับครั้งถัดไป)',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (context, _) {
+        final activeEmail =
+            store.currentUser?.email.trim().toLowerCase() ?? '';
+        final accounts = store.savedAccounts;
+
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.border,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(
+                      'เปลี่ยนบัญชีผู้ใช้',
+                      style:
+                          TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    child: Text(
+                      'แตะบัญชีที่เคยเข้าสู่ระบบไว้เพื่อสลับใช้งานได้ทันทีโดยไม่ต้องกรอกใหม่',
+                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (accounts.isNotEmpty) ...[
+                    for (final acc in accounts) ...[
+                      () {
+                        final isCurrent =
+                            acc.email.trim().toLowerCase() == activeEmail;
+                        final isLoading = _switchingEmail == acc.email;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: AppCard(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            onTap: _switchingEmail != null
+                                ? null
+                                : () => _switchTo(acc),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 20,
+                                  backgroundColor: switch (acc.role) {
+                                    UserRole.admin => AppColors.pink,
+                                    UserRole.foundation => AppColors.yellow,
+                                    UserRole.member => const Color(0xFFD6E8ED),
+                                  },
+                                  backgroundImage: acc.photoUrl.isNotEmpty
+                                      ? NetworkImage(acc.photoUrl)
+                                      : null,
+                                  child: acc.photoUrl.isEmpty
+                                      ? Icon(
+                                          acc.isGoogle
+                                              ? Icons.g_mobiledata
+                                              : Icons.person,
+                                          color: AppColors.brown,
+                                        )
+                                      : null,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              acc.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          TagChip(
+                                            acc.role.label,
+                                            color: switch (acc.role) {
+                                              UserRole.admin => AppColors.pink,
+                                              UserRole.foundation =>
+                                                AppColors.yellow,
+                                              UserRole.member =>
+                                                const Color(0xFFE8F0FE),
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        acc.email,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (isLoading)
+                                  const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                else if (isCurrent)
+                                  const TagChip(
+                                    'ใช้งานอยู่',
+                                    color: Color(0xFFDCF5E3),
+                                  )
+                                else
+                                  IconButton(
+                                    tooltip: 'ลบบัญชีนี้ออกจากรายการจำไว้',
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.close,
+                                        size: 18, color: AppColors.muted),
+                                    onPressed: () =>
+                                        store.removeSavedAccount(acc.email),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }(),
+                    ],
+                    const Divider(height: 16),
+                  ],
+                  ListTile(
+                    leading: const Icon(Icons.g_mobiledata,
+                        size: 28, color: Color(0xFF4285F4)),
+                    title: const Text('เพิ่ม / สลับบัญชี Google อื่น'),
+                    subtitle: const Text('เลือกบัญชี Google ใหม่ได้ทันที'),
+                    onTap: _switchingEmail != null
+                        ? null
+                        : () async {
+                            Navigator.pop(context);
+                            final res = await store.switchGoogleAccount();
+                            if (!widget.parentContext.mounted) return;
+                            if (res.error != null) {
+                              showSnack(widget.parentContext, res.error!);
+                            } else if (!res.redirected) {
+                              showSnack(widget.parentContext,
+                                  'สลับบัญชี Google เรียบร้อยแล้ว');
+                            }
+                          },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.person_add_alt_1_outlined,
+                        color: AppColors.brown),
+                    title: const Text('เข้าสู่ระบบด้วยบัญชีอื่น (อีเมล/รหัสผ่าน)'),
+                    subtitle: const Text('ออกจากบัญชีนี้เพื่อล็อกอินบัญชีใหม่'),
+                    onTap: _switchingEmail != null
+                        ? null
+                        : () async {
+                            Navigator.pop(context);
+                            await store.logout();
+                            if (widget.parentContext.mounted) {
+                              showSnack(widget.parentContext,
+                                  'พร้อมเข้าสู่ระบบด้วยบัญชีใหม่แล้ว');
+                            }
+                          },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

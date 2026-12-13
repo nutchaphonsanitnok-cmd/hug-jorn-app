@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../models/models.dart';
 import '../services/firebase_media_service.dart';
+import '../services/saved_accounts_service.dart';
 import '../services/similarity_service.dart';
 import '../utils/haversine.dart';
 
@@ -63,9 +64,50 @@ class AppStore extends ChangeNotifier {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _foundationChatSub;
   final Map<String, ChatRoom> _directRoomMap = {};
   final Map<String, ChatRoom> _foundationRoomMap = {};
+  final List<SavedAccount> savedAccounts = [];
+  String? _pendingEmail;
+  String? _pendingPassword;
+
+  /// โหลดรายการบัญชีที่เคยเข้าสู่ระบบบนอุปกรณ์นี้
+  Future<void> loadSavedAccounts() async {
+    final loaded = await SavedAccountsService.load();
+    savedAccounts
+      ..clear()
+      ..addAll(loaded);
+    notifyListeners();
+  }
+
+  Future<void> _rememberAccount(AppUser user, {String? password}) async {
+    final cleanEmail = user.email.trim().toLowerCase();
+    String? effectivePass = password;
+    if (effectivePass == null &&
+        _pendingEmail != null &&
+        _pendingEmail == cleanEmail) {
+      effectivePass = _pendingPassword;
+      _pendingEmail = null;
+      _pendingPassword = null;
+    }
+    final updated = await SavedAccountsService.saveAccount(
+      user,
+      password: effectivePass,
+    );
+    savedAccounts
+      ..clear()
+      ..addAll(updated);
+    notifyListeners();
+  }
+
+  Future<void> removeSavedAccount(String email) async {
+    final updated = await SavedAccountsService.removeAccount(email);
+    savedAccounts
+      ..clear()
+      ..addAll(updated);
+    notifyListeners();
+  }
 
   /// เริ่มต้นการเชื่อมต่อ Real-time Snapshot Listeners กับ Firebase
   Future<void> initFirebase() async {
+    await loadSavedAccounts();
     if (firebaseReady || Firebase.apps.isEmpty) return;
     firebaseReady = true;
     authInitializing = true;
@@ -221,6 +263,7 @@ class AppStore extends ChangeNotifier {
           if (roleChanged) {
             _listenUserScopedCollections(loaded);
           }
+          unawaited(_rememberAccount(loaded));
         }
         authInitializing = false;
         notifyListeners();
@@ -523,6 +566,7 @@ class AppStore extends ChangeNotifier {
     UserRole preferredRole = UserRole.member,
     String phone = '',
     String foundationName = '',
+    String? loginHint,
   }) async {
     if (!firebaseReady) {
       return (
@@ -532,10 +576,14 @@ class AppStore extends ChangeNotifier {
       );
     }
 
+    final customParams = <String, String>{'prompt': 'select_account'};
+    if (loginHint != null && loginHint.trim().isNotEmpty) {
+      customParams['login_hint'] = loginHint.trim();
+    }
     final provider = GoogleAuthProvider()
       ..addScope('email')
       ..addScope('profile')
-      ..setCustomParameters({'prompt': 'select_account'});
+      ..setCustomParameters(customParams);
 
     _syncingAuthProfile = true;
     try {
@@ -582,6 +630,9 @@ class AppStore extends ChangeNotifier {
         phone: phone,
         foundationName: foundationName,
       );
+      if (currentUser != null) {
+        unawaited(_rememberAccount(currentUser!));
+      }
       return (error: null, isNewUser: isNewUser, redirected: false);
     } on FirebaseAuthException catch (e) {
       return (
@@ -605,19 +656,40 @@ class AppStore extends ChangeNotifier {
       return 'ยังไม่ได้เชื่อมต่อ Firebase กรุณาตรวจสอบการตั้งค่า';
     }
     try {
+      final cleanEmail = email.trim().toLowerCase();
+      _pendingEmail = cleanEmail;
+      _pendingPassword = password;
       if (kIsWeb) {
         try {
           await _auth.setPersistence(Persistence.LOCAL);
         } catch (_) {}
       }
-      await _auth.signInWithEmailAndPassword(
-        email: email.trim(),
+      final cred = await _auth.signInWithEmailAndPassword(
+        email: cleanEmail,
         password: password,
       );
+      final fbUser = cred.user;
+      if (fbUser != null) {
+        unawaited(_rememberAccount(
+          AppUser(
+            id: fbUser.uid,
+            name: fbUser.displayName ?? cleanEmail,
+            email: cleanEmail,
+            role: UserRole.member,
+            photoUrl: fbUser.photoURL ?? '',
+            authProvider: 'password',
+          ),
+          password: password,
+        ));
+      }
       return null;
     } on FirebaseAuthException catch (e) {
+      _pendingEmail = null;
+      _pendingPassword = null;
       return _thaiAuthError(e);
     } catch (e) {
+      _pendingEmail = null;
+      _pendingPassword = null;
       return 'เข้าสู่ระบบไม่สำเร็จ: $e';
     }
   }
@@ -668,6 +740,7 @@ class AppStore extends ChangeNotifier {
       currentUser = newUser;
       role = newUser.role;
       if (changed) _listenUserScopedCollections(newUser);
+      unawaited(_rememberAccount(newUser, password: password));
       notifyListeners();
       return null;
     } on FirebaseAuthException catch (e) {
@@ -819,7 +892,7 @@ class AppStore extends ChangeNotifier {
 
   /// สลับบัญชี Google ทันที (ออกจากเซสชันเดิมแล้วเปิดหน้าเลือกบัญชี Google ใหม่)
   Future<({String? error, bool isNewUser, bool redirected})>
-      switchGoogleAccount() async {
+      switchGoogleAccount({String? loginHint}) async {
     if (!firebaseReady) {
       return (
         error: 'ยังไม่ได้เชื่อมต่อ Firebase',
@@ -828,7 +901,44 @@ class AppStore extends ChangeNotifier {
       );
     }
     await _auth.signOut();
-    return loginWithGoogle();
+    return loginWithGoogle(loginHint: loginHint);
+  }
+
+  /// สลับไปยังบัญชีที่เคยเข้าสู่ระบบไว้บนอุปกรณ์นี้ทันที (1 แตะไม่ต้องกรอกซ้ำ)
+  Future<({String? error, bool needsPassword, bool redirected})>
+      switchToSavedAccount(SavedAccount account) async {
+    if (!firebaseReady) {
+      return (
+        error: 'ยังไม่ได้เชื่อมต่อ Firebase',
+        needsPassword: false,
+        redirected: false,
+      );
+    }
+    final activeEmail = currentUser?.email.trim().toLowerCase() ?? '';
+    if (activeEmail.isNotEmpty &&
+        activeEmail == account.email.trim().toLowerCase()) {
+      return (error: null, needsPassword: false, redirected: false);
+    }
+
+    if (account.isGoogle) {
+      final res = await switchGoogleAccount(loginHint: account.email);
+      return (
+        error: res.error,
+        needsPassword: false,
+        redirected: res.redirected,
+      );
+    }
+
+    final savedPass = SavedAccountsService.decodeSecret(account.encodedSecret);
+    if (savedPass == null || savedPass.isEmpty) {
+      return (error: null, needsPassword: true, redirected: false);
+    }
+
+    final err = await login(account.email, savedPass);
+    if (err != null) {
+      return (error: err, needsPassword: true, redirected: false);
+    }
+    return (error: null, needsPassword: false, redirected: false);
   }
 
   Future<String?> sendPasswordReset(String email) async {
