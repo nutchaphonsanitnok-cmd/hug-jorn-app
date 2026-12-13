@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../data/app_store.dart';
 import '../models/models.dart';
-import '../services/saved_accounts_service.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
@@ -348,69 +347,11 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
-  Future<void> _quickLoginSaved(SavedAccount acc) async {
-    setState(() => _loading = true);
-    final res = await _store.switchToSavedAccount(acc);
-    if (!mounted) return;
-    setState(() => _loading = false);
-    if (res.needsPassword) {
-      _loginEmailCtrl.text = acc.email;
-      showSnack(
-        context,
-        res.error ?? 'กรุณากรอกรหัสผ่านของ ${acc.email} 1 ครั้งเพื่อจำบัญชีไว้',
-      );
-      return;
-    }
-    if (res.error != null) {
-      showSnack(context, res.error!);
-    }
-  }
-
   // ------------------------------------------------------------- Login Form
   Widget _buildLoginForm() {
-    final saved = _store.savedAccounts;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (saved.isNotEmpty) ...[
-          const Text(
-            'บัญชีที่เคยเข้าสู่ระบบ (แตะเพื่อเข้าทันที)',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF8A7B6C),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final acc in saved)
-                InputChip(
-                  avatar: Icon(
-                    acc.isGoogle ? Icons.g_mobiledata : Icons.person_outline,
-                    size: 18,
-                    color: acc.isGoogle
-                        ? const Color(0xFF4285F4)
-                        : AppColors.brown,
-                  ),
-                  label: Text(
-                    '${acc.name} (${acc.role.label})',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  onPressed: _busy ? null : () => _quickLoginSaved(acc),
-                  onDeleted: _busy
-                      ? null
-                      : () async {
-                          await _store.removeSavedAccount(acc.email);
-                          if (mounted) setState(() {});
-                        },
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-        ],
         _label('อีเมลเข้าสู่ระบบ'),
         TextField(
           controller: _loginEmailCtrl,

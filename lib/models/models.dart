@@ -884,16 +884,53 @@ class Foundation {
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
+  static String demoPhoneFor(String id, String name) {
+    final key = '${id.toLowerCase()} ${name.trim()}';
+    if (key.contains('rakjorn') || key.contains('รักษ์น้องจร')) {
+      return '02-310-1122';
+    }
+    if (key.contains('baanoon') || key.contains('บ้านอุ่นสัตว์')) {
+      return '02-310-3344';
+    }
+    if (key.contains('catvolunteer') || key.contains('ช่วยแมวจร')) {
+      return '089-555-7890';
+    }
+    if (key.contains('บางนา') || key.contains('bangna')) {
+      return '02-398-4510';
+    }
+    if (key.contains('จตุจักร') || key.contains('chatuchak')) {
+      return '02-512-6789';
+    }
+    if (key.contains('ธนบุรี') || key.contains('รักสี่ขา')) {
+      return '02-468-2299';
+    }
+    if (key.contains('ฮักจร') || key.contains('hugjorn')) {
+      return '02-119-8800';
+    }
+    const pool = [
+      '02-314-7721',
+      '02-718-3945',
+      '02-539-6120',
+      '081-442-8901',
+      '086-731-4520',
+      '02-644-9180',
+    ];
+    final hash = key.codeUnits.fold<int>(0, (acc, c) => (acc * 31 + c) & 0x7fffffff);
+    return pool[hash % pool.length];
+  }
+
   factory Foundation.fromMap(String id, Map<String, dynamic> map) {
+    final name = (map['name'] as String?) ?? '';
+    final rawPhone = ((map['phone'] as String?) ?? '').trim();
     return Foundation(
       id: id,
-      name: (map['name'] as String?) ?? '',
+      name: name,
       address: (map['address'] as String?) ?? '',
       licenseNo: (map['licenseNo'] as String?) ?? '',
       email: (map['email'] as String?) ?? '',
       location: _parseLatLng(map['location']),
       approved: (map['approved'] as bool?) ?? false,
-      phone: (map['phone'] as String?) ?? '',
+      phone: rawPhone.isNotEmpty ? rawPhone : demoPhoneFor(id, name),
       maxCapacity: (map['maxCapacity'] as num?)?.toInt() ?? 50,
       currentAnimals: (map['currentAnimals'] as num?)?.toInt() ?? 20,
       acceptingCases: (map['acceptingCases'] as bool?) ?? true,
