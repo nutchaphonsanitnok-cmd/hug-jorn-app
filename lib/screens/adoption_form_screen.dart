@@ -21,7 +21,6 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
   final _name = TextEditingController();
   final _breed = TextEditingController();
   final _otherTypeCtrl = TextEditingController();
-  final _otherSexCtrl = TextEditingController();
   final _age = TextEditingController();
   final _coatColorCtrl = TextEditingController();
   final _health = TextEditingController();
@@ -48,7 +47,6 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
       _name,
       _breed,
       _otherTypeCtrl,
-      _otherSexCtrl,
       _age,
       _coatColorCtrl,
       _health,
@@ -86,7 +84,7 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
           _type == AnimalType.other ? _otherTypeCtrl.text.trim() : '',
       breed: _breed.text.trim(),
       age: AgeInputRow.resolve(_ageUnknown, _age.text, emptyFallback: 'ไม่ทราบ'),
-      sex: SexSelector.resolve(_sexChip, _otherSexCtrl.text),
+      sex: SexSelector.resolve(_sexChip, emptyFallback: 'ไม่ทราบ'),
       bodySize: _bodySize,
       coatColor: _coatColorCtrl.text.trim(),
       vaccinated: _vaccinated,
@@ -171,11 +169,7 @@ class _AdoptionFormScreenState extends State<AdoptionFormScreen> {
                   const FieldLabel('เพศ *'),
                   SexSelector(
                     selected: _sexChip,
-                    otherController: _otherSexCtrl,
-                    onChanged: (v) => setState(() {
-                      _sexChip = v;
-                      if (v != 'อื่น ๆ') _otherSexCtrl.clear();
-                    }),
+                    onChanged: (v) => setState(() => _sexChip = v),
                   ),
                   const FieldLabel('ขนาดลำตัว'),
                   BodySizeSelector(

@@ -347,10 +347,6 @@ class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
   late final _breedCtrl = TextEditingController(text: widget.existing?.breed);
   late final _otherTypeCtrl =
       TextEditingController(text: widget.existing?.otherAnimalType);
-  late final _initialSexSplit =
-      SexSelector.split(widget.existing?.sex ?? 'ผู้');
-  late final _otherSexCtrl =
-      TextEditingController(text: _initialSexSplit.otherText);
   late final _ageCtrl = TextEditingController(
     text: (widget.existing?.age == 'ไม่ระบุ' ||
             widget.existing?.age == 'ไม่ทราบ')
@@ -378,7 +374,7 @@ class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
       TextEditingController(text: widget.existing?.physicalFeatures);
 
   late AnimalType _type = widget.existing?.type ?? AnimalType.dog;
-  late String _sexChip = _initialSexSplit.chip;
+  late String _sexChip = SexSelector.normalize(widget.existing?.sex ?? 'ผู้');
   late String _bodySize = widget.existing?.bodySize ?? 'กลาง';
   late bool _ageUnknown = widget.existing?.age == 'ไม่ทราบ';
   List<Uint8List> _newImages = [];
@@ -395,7 +391,6 @@ class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
       _nameCtrl,
       _breedCtrl,
       _otherTypeCtrl,
-      _otherSexCtrl,
       _ageCtrl,
       _coatColorCtrl,
       _patternCtrl,
@@ -427,8 +422,7 @@ class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
 
     final resolvedOtherType =
         _type == AnimalType.other ? _otherTypeCtrl.text.trim() : '';
-    final resolvedSex = SexSelector.resolve(_sexChip, _otherSexCtrl.text,
-        emptyFallback: 'ไม่ระบุ');
+    final resolvedSex = SexSelector.resolve(_sexChip, emptyFallback: 'ไม่ทราบ');
     final resolvedAge = AgeInputRow.resolve(_ageUnknown, _ageCtrl.text,
         emptyFallback: 'ไม่ทราบ');
 
@@ -581,11 +575,7 @@ class _RegisterOrEditPetSheetState extends State<_RegisterOrEditPetSheet> {
                     const FieldLabel('เพศ *'),
                     SexSelector(
                       selected: _sexChip,
-                      otherController: _otherSexCtrl,
-                      onChanged: (v) => setState(() {
-                        _sexChip = v;
-                        if (v != 'อื่น ๆ') _otherSexCtrl.clear();
-                      }),
+                      onChanged: (v) => setState(() => _sexChip = v),
                     ),
                     const FieldLabel('ขนาดลำตัว *'),
                     BodySizeSelector(

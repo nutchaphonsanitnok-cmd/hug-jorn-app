@@ -25,9 +25,8 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
   AttributeFilter _advancedFilter = const AttributeFilter();
 
   void _openFacetedFilterSheet() {
-    final splitSex = SexSelector.split(_advancedFilter.sex, defaultEmpty: true);
-    var sexChip = splitSex.chip;
-    final otherSexCtrl = TextEditingController(text: splitSex.otherText);
+    var sexChip =
+        SexSelector.normalize(_advancedFilter.sex, defaultEmpty: true);
     var bodySize = _advancedFilter.bodySize;
     final coatColorCtrl = TextEditingController(
       text: _advancedFilter.coatColors.isNotEmpty
@@ -81,11 +80,7 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                   SexSelector(
                     selected: sexChip,
                     allowDeselect: true,
-                    otherController: otherSexCtrl,
-                    onChanged: (v) => setSheetState(() {
-                      sexChip = v;
-                      if (v != 'อื่น ๆ') otherSexCtrl.clear();
-                    }),
+                    onChanged: (v) => setSheetState(() => sexChip = v),
                   ),
                   const FieldLabel('ขนาดลำตัว'),
                   BodySizeSelector(
@@ -125,7 +120,7 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
                       final color = coatColorCtrl.text.trim();
                       setState(() {
                         _advancedFilter = AttributeFilter(
-                          sex: SexSelector.resolve(sexChip, otherSexCtrl.text),
+                          sex: SexSelector.resolve(sexChip),
                           bodySize: bodySize,
                           coatColors: color.isNotEmpty ? {color} : const {},
                           vaccinatedOnly: vaccinatedOnly,
@@ -144,7 +139,6 @@ class _AdoptionScreenState extends State<AdoptionScreen> {
         ),
       ),
     ).whenComplete(() {
-      otherSexCtrl.dispose();
       coatColorCtrl.dispose();
     });
   }

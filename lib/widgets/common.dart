@@ -1275,89 +1275,62 @@ class AnimalTypeSelector extends StatelessWidget {
   }
 }
 
-/// ตัวเลือกเพศ (แยกจากขนาดชัดเจน: ผู้ / เมีย / อื่น ๆ พร้อมช่องพิมพ์ระบุเมื่อเลือก "อื่น ๆ")
+/// ตัวเลือกเพศ (แยกจากขนาดชัดเจน: เพศผู้ / เพศเมีย / ไม่ทราบ)
 class SexSelector extends StatelessWidget {
   const SexSelector({
     super.key,
     required this.selected,
     required this.onChanged,
-    required this.otherController,
     this.allowDeselect = false,
     this.selectedColor,
-    this.otherHint = 'ระบุเพิ่มเติม เช่น ไม่ทราบเพศ, ทำหมันแล้ว',
   });
 
-  /// ค่าในกลุ่มชิป: '', 'ผู้', 'เมีย', หรือ 'อื่น ๆ'
+  /// ค่าในกลุ่มชิป: '', 'ผู้', 'เมีย', หรือ 'ไม่ทราบ'
   final String selected;
   final ValueChanged<String> onChanged;
-  final TextEditingController otherController;
   final bool allowDeselect;
   final Color? selectedColor;
-  final String otherHint;
 
-  /// แยกค่าที่เก็บในฐานข้อมูลออกเป็น (chipSelection, otherText)
-  static ({String chip, String otherText}) split(String raw,
-      {bool defaultEmpty = false}) {
+  /// แปลงค่าที่เก็บในฐานข้อมูลให้ตรงกับกลุ่มชิป
+  static String normalize(String raw, {bool defaultEmpty = false}) {
     final v = raw.trim();
-    if (v.isEmpty) {
-      return (chip: defaultEmpty ? '' : 'อื่น ๆ', otherText: '');
+    if (v == 'ผู้' || v == 'เพศผู้') return 'ผู้';
+    if (v == 'เมีย' || v == 'เพศเมีย') return 'เมีย';
+    if (v == 'ไม่ทราบ' || v == 'ไม่ระบุ' || v == 'อื่น ๆ') {
+      return defaultEmpty ? '' : 'ไม่ทราบ';
     }
-    if (v == 'ผู้' || v == 'เมีย') {
-      return (chip: v, otherText: '');
-    }
-    if (v == 'อื่น ๆ' || v == 'ไม่ระบุ') {
-      return (chip: defaultEmpty ? '' : 'อื่น ๆ', otherText: '');
-    }
-    return (chip: 'อื่น ๆ', otherText: v);
+    return defaultEmpty ? '' : 'ไม่ทราบ';
   }
 
-  /// แปลงค่าที่เลือก + ข้อความช่อง "อื่น ๆ" ให้เป็นค่าสำหรับบันทึกหรือค้นหา
-  static String resolve(String chip, String otherText,
-      {String emptyFallback = ''}) {
+  /// แปลงค่าที่เลือกให้พร้อมบันทึกหรือค้นหา
+  static String resolve(String chip, {String emptyFallback = ''}) {
     if (chip.isEmpty) return emptyFallback;
-    if (chip == 'ผู้' || chip == 'เมีย') return chip;
-    final custom = otherText.trim();
-    return custom.isNotEmpty ? custom : 'อื่น ๆ';
+    if (chip == 'ผู้' || chip == 'เมีย' || chip == 'ไม่ทราบ') return chip;
+    return 'ไม่ทราบ';
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            for (final sx in AnimalIdentityOptions.sexes)
-              ChoiceChip(
-                label: Text(
-                  sx == 'อื่น ๆ' ? 'อื่น ๆ' : 'เพศ$sx',
-                  style: const TextStyle(fontSize: 12.5),
-                ),
-                selected: selected == sx,
-                selectedColor: selectedColor,
-                onSelected: (v) {
-                  if (!v && allowDeselect) {
-                    onChanged('');
-                  } else {
-                    onChanged(sx);
-                  }
-                },
-              ),
-          ],
-        ),
-        if (selected == 'อื่น ๆ') ...[
-          const SizedBox(height: 8),
-          TextField(
-            controller: otherController,
-            decoration: InputDecoration(
-              hintText: otherHint,
-              isDense: true,
-              prefixIcon: const Icon(Icons.edit_outlined, size: 18),
+        for (final sx in AnimalIdentityOptions.sexes)
+          ChoiceChip(
+            label: Text(
+              sx == 'ไม่ทราบ' ? 'ไม่ทราบ' : 'เพศ$sx',
+              style: const TextStyle(fontSize: 12.5),
             ),
+            selected: selected == sx,
+            selectedColor: selectedColor,
+            onSelected: (v) {
+              if (!v && allowDeselect) {
+                onChanged('');
+              } else {
+                onChanged(sx);
+              }
+            },
           ),
-        ],
       ],
     );
   }

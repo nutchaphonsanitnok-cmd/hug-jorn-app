@@ -82,7 +82,7 @@ extension StrayStatusLabel on StrayStatus {
 /// ตัวเลือกคุณลักษณะทางกายภาพมาตรฐานสำหรับระบบระบุอัตลักษณ์ (บทที่ 2.4)
 /// และการกรองข้อมูล / Overlap Similarity (บทที่ 2.5)
 class AnimalIdentityOptions {
-  static const List<String> sexes = ['ผู้', 'เมีย', 'อื่น ๆ'];
+  static const List<String> sexes = ['ผู้', 'เมีย', 'ไม่ทราบ'];
   static const List<String> bodySizes = ['เล็ก', 'กลาง', 'ใหญ่'];
   static const List<String> coatColors = [
     'น้ำตาล',

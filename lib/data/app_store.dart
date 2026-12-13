@@ -712,6 +712,125 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  /// อัปโหลดและเปลี่ยนรูปโปรไฟล์ (รองรับทั้ง Firebase Storage และ Base64 fallback บน Spark plan)
+  Future<String?> updateProfilePhoto(Uint8List bytes) async {
+    final user = currentUser;
+    if (!firebaseReady || user == null) {
+      return 'ยังไม่ได้เข้าสู่ระบบหรือเชื่อมต่อ Firebase';
+    }
+    try {
+      final url = await FirebaseMediaService.uploadImage(
+        bytes: bytes,
+        storagePath:
+            'user_avatars/${user.id}/avatar_${DateTime.now().millisecondsSinceEpoch}.jpg',
+        maxFallbackBytes: 120 * 1024,
+      );
+      if (url.isEmpty) {
+        return 'ไม่สามารถอัปโหลดรูปโปรไฟล์ได้ กรุณาลองใหม่';
+      }
+      await _db.collection('users').doc(user.id).update({
+        'photoUrl': url,
+        'role': user.role.name,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      if (url.startsWith('http')) {
+        try {
+          await _auth.currentUser?.updatePhotoURL(url);
+        } catch (_) {}
+      }
+      currentUser = user.copyWith(photoUrl: url);
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'เปลี่ยนรูปโปรไฟล์ไม่สำเร็จ: $e';
+    }
+  }
+
+  /// ลบรูปโปรไฟล์กลับเป็นค่าเริ่มต้น
+  Future<String?> removeProfilePhoto() async {
+    final user = currentUser;
+    if (!firebaseReady || user == null) {
+      return 'ยังไม่ได้เข้าสู่ระบบหรือเชื่อมต่อ Firebase';
+    }
+    try {
+      await _db.collection('users').doc(user.id).update({
+        'photoUrl': '',
+        'role': user.role.name,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      try {
+        await _auth.currentUser?.updatePhotoURL(null);
+      } catch (_) {}
+      currentUser = user.copyWith(photoUrl: '');
+      notifyListeners();
+      return null;
+    } catch (e) {
+      return 'ลบรูปโปรไฟล์ไม่สำเร็จ: $e';
+    }
+  }
+
+  /// เปลี่ยนอีเมลบัญชีผู้ใช้ (ส่งลิงก์ยืนยันไปยังอีเมลใหม่ตามมาตรฐานความปลอดภัย Firebase Auth)
+  Future<String?> changeEmail({
+    required String newEmail,
+    String currentPassword = '',
+  }) async {
+    final user = currentUser;
+    final fbUser = _auth.currentUser;
+    if (!firebaseReady || user == null || fbUser == null) {
+      return 'ยังไม่ได้เข้าสู่ระบบหรือเชื่อมต่อ Firebase';
+    }
+    final cleanEmail = newEmail.trim();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(cleanEmail)) {
+      return 'รูปแบบอีเมลไม่ถูกต้อง';
+    }
+    if (cleanEmail.toLowerCase() == user.email.toLowerCase()) {
+      return 'อีเมลใหม่ต้องแตกต่างจากอีเมลเดิม';
+    }
+    if (user.authProvider == 'google') {
+      return 'บัญชีนี้เข้าสู่ระบบด้วย Google ไม่สามารถเปลี่ยนอีเมลตรงนี้ได้ (สามารถเลือก "เปลี่ยนบัญชีผู้ใช้" เพื่อสลับบัญชี Google แทน)';
+    }
+
+    try {
+      if (currentPassword.isNotEmpty && user.email.isNotEmpty) {
+        final cred = EmailAuthProvider.credential(
+          email: user.email,
+          password: currentPassword,
+        );
+        await fbUser.reauthenticateWithCredential(cred);
+      }
+      await fbUser.verifyBeforeUpdateEmail(cleanEmail);
+      await _db.collection('users').doc(user.id).update({
+        'email': cleanEmail,
+        'role': user.role.name,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      currentUser = user.copyWith(email: cleanEmail);
+      notifyListeners();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        return 'เพื่อความปลอดภัย กรุณากรอกรหัสผ่านปัจจุบันเพื่อยืนยันตัวตนก่อนเปลี่ยนอีเมล';
+      }
+      return _thaiAuthError(e);
+    } catch (e) {
+      return 'เปลี่ยนอีเมลไม่สำเร็จ: $e';
+    }
+  }
+
+  /// สลับบัญชี Google ทันที (ออกจากเซสชันเดิมแล้วเปิดหน้าเลือกบัญชี Google ใหม่)
+  Future<({String? error, bool isNewUser, bool redirected})>
+      switchGoogleAccount() async {
+    if (!firebaseReady) {
+      return (
+        error: 'ยังไม่ได้เชื่อมต่อ Firebase',
+        isNewUser: false,
+        redirected: false,
+      );
+    }
+    await _auth.signOut();
+    return loginWithGoogle();
+  }
+
   Future<String?> sendPasswordReset(String email) async {
     if (!firebaseReady) return 'ยังไม่ได้เชื่อมต่อ Firebase';
     try {

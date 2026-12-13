@@ -48,7 +48,6 @@ class _LostPetScreenState extends State<LostPetScreen> {
   bool _qAgeUnknown = false;
 
   final _otherTypeCtrl = TextEditingController();
-  final _otherSexCtrl = TextEditingController();
   final _ageCtrl = TextEditingController();
   final _coatColorCtrl = TextEditingController();
   final _patternCtrl = TextEditingController();
@@ -60,7 +59,6 @@ class _LostPetScreenState extends State<LostPetScreen> {
   void dispose() {
     for (final c in [
       _otherTypeCtrl,
-      _otherSexCtrl,
       _ageCtrl,
       _coatColorCtrl,
       _patternCtrl,
@@ -120,7 +118,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
   void _searchByAttributes() {
     final otherType =
         _qType == AnimalType.other ? _otherTypeCtrl.text.trim() : '';
-    final resolvedSex = SexSelector.resolve(_qSexChip, _otherSexCtrl.text);
+    final resolvedSex = SexSelector.resolve(_qSexChip);
     final resolvedAge = AgeInputRow.resolve(_qAgeUnknown, _ageCtrl.text);
     final coatColor = _coatColorCtrl.text.trim();
     final pattern = _patternCtrl.text.trim();
@@ -176,7 +174,6 @@ class _LostPetScreenState extends State<LostPetScreen> {
   void _resetAttributeSearch() {
     for (final c in [
       _otherTypeCtrl,
-      _otherSexCtrl,
       _ageCtrl,
       _coatColorCtrl,
       _patternCtrl,
@@ -402,11 +399,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
           SexSelector(
             selected: _qSexChip,
             allowDeselect: true,
-            otherController: _otherSexCtrl,
-            onChanged: (v) => setState(() {
-              _qSexChip = v;
-              if (v != 'อื่น ๆ') _otherSexCtrl.clear();
-            }),
+            onChanged: (v) => setState(() => _qSexChip = v),
           ),
           const SizedBox(height: 12),
           const Text('ขนาดลำตัว',
@@ -507,7 +500,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
           FilledButton.icon(
             onPressed: _searchByAttributes,
             icon: const Icon(Icons.search),
-            label: const Text('ค้นหาน้องที่คล้ายกัน'),
+            label: const Text('ค้นหาสัตว์ที่คล้ายกัน'),
           ),
         ],
       ),

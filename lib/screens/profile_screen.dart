@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../data/app_store.dart';
 import '../models/models.dart';
@@ -6,7 +7,6 @@ import '../services/map_launcher.dart';
 import '../theme.dart';
 import '../utils/haversine.dart';
 import '../widgets/common.dart';
-import 'add_lost_pet_screen.dart';
 import 'admin_portal_screen.dart';
 import 'adoption_form_screen.dart';
 import 'adoption_requests_screen.dart';
@@ -58,15 +58,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
               ),
-              const ScreenHeader(title: 'โปรไฟล์'),
+              Row(
+                children: [
+                  const Expanded(child: ScreenHeader(title: 'โปรไฟล์')),
+                  IconButton.filledTonal(
+                    tooltip: 'ตั้งค่าบัญชีและโปรไฟล์',
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppColors.brown,
+                      side: const BorderSide(color: AppColors.border),
+                    ),
+                    icon: const Icon(Icons.settings_outlined, size: 22),
+                    onPressed: () => _openSettingsSheet(context, store),
+                  ),
+                ],
+              ),
               const SizedBox(height: 14),
               AppCard(
                 padding: const EdgeInsets.all(16),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _ProfileAvatar(
-                      photoUrl: store.currentUser?.photoUrl ?? '',
+                    GestureDetector(
+                      onTap: () => _pickProfilePhoto(context, store),
+                      child: Stack(
+                        children: [
+                          _ProfileAvatar(
+                            photoUrl: store.currentUser?.photoUrl ?? '',
+                          ),
+                          Positioned(
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                    color: AppColors.border, width: 1),
+                              ),
+                              child: const Icon(Icons.camera_alt_outlined,
+                                  size: 12, color: AppColors.brown),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -126,12 +162,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ],
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'แก้ไขข้อมูลโปรไฟล์',
-                      icon: const Icon(Icons.edit_outlined,
-                          size: 20, color: AppColors.muted),
-                      onPressed: () => _openEditProfileDialog(context, store),
                     ),
                   ],
                 ),
@@ -198,26 +228,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   padding: const EdgeInsets.only(bottom: 10),
                   child: _FoundationProfileCard(match: m),
                 ),
-
-              const SizedBox(height: 18),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  foregroundColor: const Color(0xFFD9534F),
-                  side: const BorderSide(color: Color(0xFFEAA2A0)),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                ),
-                onPressed: () async {
-                  await store.logout();
-                  if (context.mounted) {
-                    showSnack(context, 'ออกจากระบบเรียบร้อยแล้ว');
-                  }
-                },
-                icon: const Icon(Icons.logout, size: 18),
-                label: const Text('ออกจากระบบ (Logout)',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
-              ),
             ],
           );
         },
@@ -246,14 +256,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onPressed: () => openRegisterOrEditPetSheet(context, store: store),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('ลงทะเบียนสัตว์เลี้ยงใหม่'),
-          ),
-          const SizedBox(height: 10),
-          _MenuTile(
-            icon: Icons.campaign_outlined,
-            title: 'เพิ่มข้อมูลสัตว์หาย / ประกาศตามหา',
-            subtitle: 'กรอกรายละเอียดเพื่อสร้างประกาศตามหาสัตว์หาย',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => const AddLostPetScreen())),
           ),
           const SizedBox(height: 10),
         ];
@@ -319,6 +321,248 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ];
     }
+  }
+
+  void _openSettingsSheet(BuildContext context, AppStore store) {
+    final user = store.currentUser;
+    if (user == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    'ตั้งค่าบัญชีและโปรไฟล์',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined,
+                    color: AppColors.brown),
+                title: const Text('เปลี่ยนรูปโปรไฟล์'),
+                subtitle: const Text('ถ่ายรูปใหม่หรือเลือกจากคลังภาพ'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickProfilePhoto(context, store);
+                },
+              ),
+              ListTile(
+                leading:
+                    const Icon(Icons.person_outline, color: AppColors.brown),
+                title: const Text('แก้ไขข้อมูลส่วนตัว / เปลี่ยนชื่อ'),
+                subtitle: const Text('ชื่อ-นามสกุล, เบอร์โทรศัพท์'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openEditProfileDialog(context, store);
+                },
+              ),
+              ListTile(
+                leading:
+                    const Icon(Icons.email_outlined, color: AppColors.brown),
+                title: const Text('เปลี่ยนอีเมล'),
+                subtitle: Text(
+                  user.email.isNotEmpty ? user.email : 'อัปเดตอีเมลของบัญชี',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openChangeEmailSheet(context, store);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.switch_account_outlined,
+                    color: AppColors.brown),
+                title: const Text('เปลี่ยนบัญชีผู้ใช้'),
+                subtitle: const Text('สลับบัญชี Google หรือเข้าสู่ระบบบัญชีอื่น'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openSwitchAccountDialog(context, store);
+                },
+              ),
+              const Divider(height: 16),
+              ListTile(
+                leading: const Icon(Icons.logout, color: Color(0xFFD9534F)),
+                title: const Text(
+                  'ออกจากระบบ',
+                  style: TextStyle(
+                    color: Color(0xFFD9534F),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await store.logout();
+                  if (context.mounted) {
+                    showSnack(context, 'ออกจากระบบเรียบร้อยแล้ว');
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickProfilePhoto(BuildContext context, AppStore store) async {
+    final hasPhoto = (store.currentUser?.photoUrl ?? '').isNotEmpty;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('ถ่ายรูปโปรไฟล์ด้วยกล้อง'),
+              onTap: () => Navigator.pop(ctx, 'camera'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('เลือกจากคลังภาพ'),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+            if (hasPhoto)
+              ListTile(
+                leading: const Icon(Icons.delete_outline,
+                    color: Color(0xFFD9534F)),
+                title: const Text(
+                  'ลบรูปโปรไฟล์',
+                  style: TextStyle(color: Color(0xFFD9534F)),
+                ),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+
+    if (choice == 'remove') {
+      final err = await store.removeProfilePhoto();
+      if (context.mounted) {
+        showSnack(context, err ?? 'ลบรูปโปรไฟล์เรียบร้อยแล้ว');
+      }
+      return;
+    }
+
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 800,
+        imageQuality: 85,
+      );
+      if (picked == null || !context.mounted) return;
+      final bytes = await picked.readAsBytes();
+      if (!context.mounted) return;
+      showSnack(context, 'กำลังอัปโหลดรูปโปรไฟล์...');
+      final err = await store.updateProfilePhoto(bytes);
+      if (context.mounted) {
+        showSnack(context, err ?? 'เปลี่ยนรูปโปรไฟล์เรียบร้อยแล้ว');
+      }
+    } catch (_) {
+      if (context.mounted) {
+        showSnack(context, 'ไม่สามารถเลือกรูปโปรไฟล์ได้ กรุณาลองใหม่');
+      }
+    }
+  }
+
+  void _openChangeEmailSheet(BuildContext context, AppStore store) {
+    final user = store.currentUser;
+    if (user == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _ChangeEmailSheet(
+        store: store,
+        user: user,
+        parentContext: context,
+      ),
+    );
+  }
+
+  void _openSwitchAccountDialog(BuildContext context, AppStore store) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.cream,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  'เปลี่ยนบัญชีผู้ใช้',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(height: 6),
+              ListTile(
+                leading: const Icon(Icons.g_mobiledata,
+                    size: 28, color: Color(0xFF4285F4)),
+                title: const Text('สลับเป็นบัญชี Google อื่น'),
+                subtitle: const Text('เลือกบัญชี Google ใหม่ได้ทันที'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final res = await store.switchGoogleAccount();
+                  if (!context.mounted) return;
+                  if (res.error != null) {
+                    showSnack(context, res.error!);
+                  } else if (!res.redirected) {
+                    showSnack(context, 'สลับบัญชี Google เรียบร้อยแล้ว');
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.login_outlined, color: AppColors.brown),
+                title: const Text('เข้าสู่ระบบด้วยอีเมล / บัญชีอื่น'),
+                subtitle: const Text('ออกจากบัญชีนี้เพื่อไปหน้าเข้าสู่ระบบ'),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await store.logout();
+                  if (context.mounted) {
+                    showSnack(context, 'พร้อมเข้าสู่ระบบด้วยบัญชีใหม่แล้ว');
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _openEditProfileDialog(BuildContext context, AppStore store) {
@@ -739,6 +983,19 @@ class _ProfileAvatar extends StatelessWidget {
         child: Icon(Icons.person, color: AppColors.brown),
       );
     }
+    if (photoUrl.startsWith('data:image')) {
+      final decoded = decodeDataUri(photoUrl);
+      if (decoded != null) {
+        return ClipOval(
+          child: Image.memory(
+            decoded,
+            width: 56,
+            height: 56,
+            fit: BoxFit.cover,
+          ),
+        );
+      }
+    }
     return ClipOval(
       child: Image.network(
         photoUrl,
@@ -749,6 +1006,124 @@ class _ProfileAvatar extends StatelessWidget {
           radius: 28,
           backgroundColor: AppColors.yellow,
           child: Icon(Icons.person, color: AppColors.brown),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChangeEmailSheet extends StatefulWidget {
+  const _ChangeEmailSheet({
+    required this.store,
+    required this.user,
+    required this.parentContext,
+  });
+
+  final AppStore store;
+  final AppUser user;
+  final BuildContext parentContext;
+
+  @override
+  State<_ChangeEmailSheet> createState() => _ChangeEmailSheetState();
+}
+
+class _ChangeEmailSheetState extends State<_ChangeEmailSheet> {
+  late final _emailCtrl = TextEditingController(text: widget.user.email);
+  final _passCtrl = TextEditingController();
+  bool _obscure = true;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    final err = await widget.store.changeEmail(
+      newEmail: _emailCtrl.text.trim(),
+      currentPassword: _passCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (err != null) {
+      if (widget.parentContext.mounted) showSnack(widget.parentContext, err);
+      return;
+    }
+    Navigator.pop(context);
+    if (widget.parentContext.mounted) {
+      showSnack(
+        widget.parentContext,
+        'ส่งลิงก์ยืนยันไปยังอีเมลใหม่แล้ว กรุณาตรวจสอบกล่องข้อความเพื่อยืนยัน',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isGoogle = widget.user.authProvider == 'google';
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+            20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('เปลี่ยนอีเมล',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              if (isGoogle)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE3F2FD),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    'บัญชีนี้เข้าสู่ระบบด้วย Google จึงใช้อีเมลตามบัญชี Google ของคุณโดยตรง หากต้องการใช้อีเมลอื่นให้เลือก "เปลี่ยนบัญชีผู้ใช้" ในเมนูตั้งค่า',
+                    style: TextStyle(fontSize: 13, color: AppColors.brown),
+                  ),
+                )
+              else ...[
+                const FieldLabel('อีเมลใหม่ *'),
+                TextField(
+                  controller: _emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration:
+                      const InputDecoration(hintText: 'example@email.com'),
+                ),
+                const FieldLabel('รหัสผ่านปัจจุบัน (เพื่อยืนยันตัวตน)'),
+                TextField(
+                  controller: _passCtrl,
+                  obscureText: _obscure,
+                  decoration: InputDecoration(
+                    hintText: 'กรอกรหัสผ่านปัจจุบัน',
+                    suffixIcon: IconButton(
+                      icon: Icon(_obscure
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined),
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  onPressed: _saving ? null : _save,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.4),
+                        )
+                      : const Text('ส่งลิงก์ยืนยันเปลี่ยนอีเมล'),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

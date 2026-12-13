@@ -13,7 +13,7 @@ rules_version = '2';
 //   - phone: string (optional, 0..30 chars) - PII
 //   - foundationName: string (optional, 0..150 chars)
 //   - foundationId: string (optional, 0..100 chars)
-//   - photoUrl: string (optional, empty or http/https URL <= 2048 chars)
+//   - photoUrl: string | null (optional, empty, http/https URL <= 2048, or compressed data:image/* base64 <= 350000)
 //   - authProvider: string (optional, 'password' | 'google' | 'phone' | 'apple' | 'anonymous')
 //   - createdAt: timestamp (optional, immutable on update)
 //   - updatedAt: timestamp (optional)
@@ -293,13 +293,6 @@ service cloud.firestore {
         && (url.matches('^https://.*') || url.matches('^http://.*'));
     }
 
-    function isValidOptionalUrl(data, field) {
-      return !(field in data)
-        || data[field] == null
-        || data[field] == ''
-        || isValidUrl(data[field]);
-    }
-
     // Allows http/https URLs (<= 2048) OR Spark-plan compressed image base64 data URIs (<= 350000)
     // Restricts MIME type to raster image formats to block SVG XSS payloads.
     function isValidMediaUrl(url) {
@@ -410,7 +403,7 @@ service cloud.firestore {
         && isValidOptionalString(data, 'phone', 30)
         && isValidOptionalString(data, 'foundationName', 150)
         && isValidOptionalString(data, 'foundationId', 100)
-        && isValidOptionalUrl(data, 'photoUrl')
+        && isValidOptionalMediaUrl(data, 'photoUrl')
         && (!('authProvider' in data) || data.authProvider in ['password', 'google', 'phone', 'apple', 'anonymous'])
         && isValidOptionalTimestamp(data, 'createdAt')
         && isValidOptionalTimestamp(data, 'updatedAt')

@@ -59,7 +59,6 @@ class _StrayReportFormState extends State<StrayReportForm> {
   final _desc = TextEditingController();
   final _symptoms = TextEditingController();
   final _otherTypeCtrl = TextEditingController();
-  final _otherSexCtrl = TextEditingController();
   final _ageCtrl = TextEditingController();
   final _coatColorCtrl = TextEditingController();
   final _patternCtrl = TextEditingController();
@@ -84,7 +83,6 @@ class _StrayReportFormState extends State<StrayReportForm> {
       _desc,
       _symptoms,
       _otherTypeCtrl,
-      _otherSexCtrl,
       _ageCtrl,
       _coatColorCtrl,
       _patternCtrl,
@@ -114,7 +112,6 @@ class _StrayReportFormState extends State<StrayReportForm> {
       _desc,
       _symptoms,
       _otherTypeCtrl,
-      _otherSexCtrl,
       _ageCtrl,
       _coatColorCtrl,
       _patternCtrl,
@@ -166,8 +163,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
       description: _desc.text.trim(),
       symptoms: _symptoms.text.trim(),
       age: AgeInputRow.resolve(_ageUnknown, _ageCtrl.text),
-      sex: SexSelector.resolve(_sexChip, _otherSexCtrl.text,
-          emptyFallback: 'ไม่ระบุ'),
+      sex: SexSelector.resolve(_sexChip, emptyFallback: 'ไม่ทราบ'),
       bodySize: _bodySize,
       coatColor: _coatColorCtrl.text.trim(),
       pattern: _patternCtrl.text.trim(),
@@ -218,10 +214,10 @@ class _StrayReportFormState extends State<StrayReportForm> {
                     initialZoom: 16,
                     backgroundColor: AppMapStyle.friendly.backgroundColor,
                     onMapReady: () => _mapReady = true,
-                    onTap: (_, latLng) => setState(() {
-                      _pin = latLng;
-                      _pinConfirmed = false;
-                    }),
+                    onTap: (_, latLng) {
+                      if (_pinConfirmed) return;
+                      setState(() => _pin = latLng);
+                    },
                   ),
                   children: [
                     buildAppTileLayer(AppMapStyle.friendly, context: context),
@@ -231,12 +227,46 @@ class _StrayReportFormState extends State<StrayReportForm> {
                         width: 44,
                         height: 44,
                         alignment: Alignment.topCenter,
-                        child: const Icon(Icons.location_on,
-                            size: 44, color: Color(0xFFEA4335)),
+                        child: Icon(
+                          Icons.location_on,
+                          size: 44,
+                          color: _pinConfirmed
+                              ? const Color(0xFF1E7E34)
+                              : const Color(0xFFEA4335),
+                        ),
                       ),
                     ]),
                   ],
                 ),
+                if (_pinConfirmed)
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E7E34).withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.lock_outline,
+                              size: 14, color: Colors.white),
+                          SizedBox(width: 4),
+                          Text(
+                            'ล็อกหมุดตำแหน่งแล้ว',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 Positioned(
                   right: 8,
                   bottom: 8,
@@ -299,7 +329,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
         Row(
           children: [
             TextButton.icon(
-              onPressed: _useCurrentLocation,
+              onPressed: _pinConfirmed ? null : _useCurrentLocation,
               icon: const Icon(Icons.my_location, size: 18),
               label: const Text('ตำแหน่งปัจจุบัน'),
             ),
@@ -308,9 +338,10 @@ class _StrayReportFormState extends State<StrayReportForm> {
               selected: _pinConfirmed,
               selectedColor: AppColors.green,
               avatar: Icon(
-                  _pinConfirmed ? Icons.check_circle : Icons.circle_outlined,
-                  size: 18),
-              label: const Text('ยืนยันตำแหน่ง'),
+                  _pinConfirmed ? Icons.lock : Icons.circle_outlined,
+                  size: 17),
+              label: Text(
+                  _pinConfirmed ? 'ยืนยันแล้ว (แตะเพื่อแก้)' : 'ยืนยันตำแหน่ง'),
               onSelected: (v) => setState(() => _pinConfirmed = v),
             ),
           ],
@@ -338,11 +369,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
         SexSelector(
           selected: _sexChip,
           allowDeselect: true,
-          otherController: _otherSexCtrl,
-          onChanged: (v) => setState(() {
-            _sexChip = v;
-            if (v != 'อื่น ๆ') _otherSexCtrl.clear();
-          }),
+          onChanged: (v) => setState(() => _sexChip = v),
         ),
         const FieldLabel('ขนาดลำตัว'),
         BodySizeSelector(
@@ -432,8 +459,9 @@ class _StrayReportFormState extends State<StrayReportForm> {
         const FieldLabel('ลักษณะเด่น *'),
         TextField(
           controller: _desc,
-          decoration:
-              const InputDecoration(hintText: 'เช่น สีน้ำตาล ปลอกคอสีแดง'),
+          decoration: const InputDecoration(
+            hintText: 'เช่น ปลอกคอสีแดง, หูแหว่งข้างซ้าย, กระดิ่งที่คอ',
+          ),
         ),
         const FieldLabel('อาการของสัตว์'),
         TextField(

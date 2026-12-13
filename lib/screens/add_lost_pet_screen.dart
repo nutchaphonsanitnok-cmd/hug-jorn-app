@@ -26,7 +26,6 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
   final _nameCtrl = TextEditingController();
   final _breedCtrl = TextEditingController();
   final _otherTypeCtrl = TextEditingController();
-  final _otherSexCtrl = TextEditingController();
   final _ageCtrl = TextEditingController();
   final _coatColorCtrl = TextEditingController();
   final _patternCtrl = TextEditingController();
@@ -70,9 +69,7 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
           : p.physicalFeatures;
       _type = p.type;
       _otherTypeCtrl.text = p.otherAnimalType;
-      final splitSex = SexSelector.split(p.sex);
-      _sexChip = splitSex.chip;
-      _otherSexCtrl.text = splitSex.otherText;
+      _sexChip = SexSelector.normalize(p.sex);
       _bodySize = p.bodySize;
       _coatColorCtrl.text = p.coatColor;
       _patternCtrl.text = p.pattern;
@@ -90,7 +87,6 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
       _nameCtrl,
       _breedCtrl,
       _otherTypeCtrl,
-      _otherSexCtrl,
       _ageCtrl,
       _coatColorCtrl,
       _patternCtrl,
@@ -134,8 +130,7 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
       otherAnimalType:
           _type == AnimalType.other ? _otherTypeCtrl.text.trim() : '',
       breed: _breedCtrl.text.trim(),
-      sex: SexSelector.resolve(_sexChip, _otherSexCtrl.text,
-          emptyFallback: 'ไม่ระบุ'),
+      sex: SexSelector.resolve(_sexChip, emptyFallback: 'ไม่ทราบ'),
       bodySize: _bodySize,
       coatColor: _coatColorCtrl.text.trim(),
       pattern: _patternCtrl.text.trim(),
@@ -366,11 +361,7 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                       SexSelector(
                         selected: _sexChip,
                         selectedColor: const Color(0xFFD3E099),
-                        otherController: _otherSexCtrl,
-                        onChanged: (v) => setState(() {
-                          _sexChip = v;
-                          if (v != 'อื่น ๆ') _otherSexCtrl.clear();
-                        }),
+                        onChanged: (v) => setState(() => _sexChip = v),
                       ),
                       const SizedBox(height: 14),
 
@@ -435,7 +426,7 @@ class _AddLostPetScreenState extends State<AddLostPetScreen> {
                       _buildFieldLabel('ตำหนิ / รอยแผลเฉพาะตัว'),
                       _buildTextField(
                         controller: _markCtrl,
-                        hintText: 'เช่น ปานขาวหน้าอก ปลอกคอสีแดง',
+                        hintText: 'เช่น ปลอกคอสีแดง, หูแหว่งข้างซ้าย, รอยแผลเป็นที่ขา',
                         icon: Icons.fingerprint_outlined,
                       ),
                       const SizedBox(height: 16),
