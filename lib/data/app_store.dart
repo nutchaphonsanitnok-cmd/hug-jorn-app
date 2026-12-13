@@ -1201,16 +1201,21 @@ class AppStore extends ChangeNotifier {
   }
 
   /// อัปเดตสถานะการช่วยเหลือเคสสัตว์จรจัด ('open' | 'in_progress' | 'helped')
+  /// พร้อมอัปเดตสภาพสัตว์ ([animalStatus]) เพื่อให้หมุดและป้ายบนแผนที่ตรงกับความจริง
   Future<String?> updateStrayCaseStatus(
     String id,
     String caseStatus, {
     String? caseNote,
+    StrayStatus? animalStatus,
   }) async {
     if (!firebaseReady) return null;
     try {
       final me = currentUser;
+      final effectiveStatus =
+          animalStatus ?? (caseStatus == 'helped' ? StrayStatus.normal : null);
       final payload = <String, dynamic>{
         'caseStatus': caseStatus,
+        if (effectiveStatus != null) 'status': effectiveStatus.name,
         'lastVerifiedAt': FieldValue.serverTimestamp(),
         'lastUpdatedByName': me?.name ?? 'ผู้ดูแล',
         'updatedAt': FieldValue.serverTimestamp(),
@@ -1232,11 +1237,14 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  /// เคสสีแดง (บาดเจ็บ / ฉุกเฉิน) ที่ส่งให้มูลนิธิที่ใกล้ที่สุด
+  /// เคสสีแดง (บาดเจ็บ / ฉุกเฉิน) ที่ส่งให้มูลนิธิที่ใกล้ที่สุด (รวมเคสที่รับแล้ว/ช่วยแล้ว)
   List<StrayReport> urgentFoundationCases() {
     final list = strays
-        .where(
-            (s) => s.status.isRedCase && s.assignedFoundationId.isNotEmpty)
+        .where((s) =>
+            (s.assignedFoundationId.isNotEmpty || s.handledByUid.isNotEmpty) &&
+            (s.status.isRedCase ||
+                s.caseStatus == 'in_progress' ||
+                s.caseStatus == 'helped'))
         .toList();
     list.sort((a, b) {
       final aDone = a.caseStatus == 'helped' ? 1 : 0;
@@ -1250,9 +1258,14 @@ class AppStore extends ChangeNotifier {
     return list;
   }
 
-  /// เคสสีแดงทั้งหมดบนแผนที่ (รวมเคสเก่าที่ยังไม่ได้ผูกมูลนิธิ)
+  /// เคสสีแดงทั้งหมดบนแผนที่ (รวมเคสเก่าที่ยังไม่ได้ผูกมูลนิธิและเคสที่ช่วยแล้ว)
   List<StrayReport> allUrgentCases() {
-    final list = strays.where((s) => s.status.isRedCase).toList();
+    final list = strays
+        .where((s) =>
+            s.status.isRedCase ||
+            s.caseStatus == 'in_progress' ||
+            s.caseStatus == 'helped')
+        .toList();
     list.sort((a, b) {
       final aDone = a.caseStatus == 'helped' ? 1 : 0;
       final bDone = b.caseStatus == 'helped' ? 1 : 0;

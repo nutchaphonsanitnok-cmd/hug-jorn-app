@@ -32,41 +32,77 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
     String hintText,
   ) async {
     final noteCtrl = TextEditingController(text: report.caseNote);
+    var selectedAnimalStatus =
+        targetStatus == 'helped' ? StrayStatus.normal : report.status;
+
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.cream,
-        title: Text(dialogTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              report.title,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.cream,
+          title: Text(dialogTitle),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  report.title,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'อัปเดตสถานะของสัตว์ปัจจุบัน *',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final s in StrayStatus.values)
+                      ChoiceChip(
+                        avatar: Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: pinColor(s),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        label: Text(s.shortLabel,
+                            style: const TextStyle(fontSize: 12)),
+                        selected: selectedAnimalStatus == s,
+                        selectedColor: pinColor(s).withValues(alpha: 0.25),
+                        onSelected: (_) =>
+                            setDialogState(() => selectedAnimalStatus = s),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    labelText: 'บันทึกการเข้าช่วยเหลือ (ไม่บังคับ)',
+                    hintText: hintText,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: noteCtrl,
-              maxLines: 3,
-              decoration: InputDecoration(
-                labelText: 'บันทึกการเข้าช่วยเหลือ (ไม่บังคับ)',
-                hintText: hintText,
-              ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('ยกเลิก'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(110, 42)),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('บันทึก'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('ยกเลิก'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(110, 42)),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('บันทึก'),
-          ),
-        ],
       ),
     );
     final noteText = noteCtrl.text.trim();
@@ -78,14 +114,15 @@ class _FoundationCasesScreenState extends State<FoundationCasesScreen> {
       report.id,
       targetStatus,
       caseNote: noteText,
+      animalStatus: selectedAnimalStatus,
     );
     if (!context.mounted) return;
     showSnack(
       context,
       err ??
           (targetStatus == 'in_progress'
-              ? 'รับเคสแล้ว: กำลังเข้าช่วยเหลือ'
-              : 'ปิดเคสเรียบร้อย: ช่วยเหลือแล้ว'),
+              ? 'รับเคสแล้ว · อัปเดตสถานะสัตว์เป็น "${selectedAnimalStatus.label}"'
+              : 'ปิดเคสเรียบร้อย · อัปเดตสถานะสัตว์เป็น "${selectedAnimalStatus.label}"'),
     );
   }
 

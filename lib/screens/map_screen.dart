@@ -1810,24 +1810,10 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                         ),
                       ),
                       if (canUpdateCaseStatus)
-                        PopupMenuButton<String>(
-                          onSelected: (nextStatus) async {
-                            final err = await store.updateStrayCaseStatus(
-                                current.id, nextStatus);
-                            if (ctx.mounted) {
-                              showSnack(ctx, err ?? 'อัปเดตสถานะเคสเรียบร้อย');
-                            }
-                          },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                                value: 'open', child: Text('รอการช่วยเหลือ')),
-                            PopupMenuItem(
-                                value: 'in_progress',
-                                child: Text('กำลังเข้าช่วยเหลือ')),
-                            PopupMenuItem(
-                                value: 'helped',
-                                child: Text('ช่วยเหลือเรียบร้อยแล้ว')),
-                          ],
+                        InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: () =>
+                              _openCaseAndAnimalStatusDialog(ctx, store, current),
                           child: Container(
                             height: 40,
                             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1844,7 +1830,7 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                                     size: 16, color: AppColors.brown),
                                 SizedBox(width: 6),
                                 Text(
-                                  'อัปเดตสถานะเคส',
+                                  'อัปเดตสถานะเคส/สัตว์',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
@@ -1963,8 +1949,9 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                                       fontSize: 11, color: AppColors.muted),
                                 ),
                               ],
-                              // ส่งเคสเฉพาะเคสสีแดง (บาดเจ็บ / ฉุกเฉิน) ไปยังมูลนิธิที่ใกล้ที่สุดอันดับ 1 เท่านั้น
+                              // ส่งเคสเฉพาะเคสสีแดง (บาดเจ็บ / ฉุกเฉิน) ที่ยังไม่ปิดเคสไปยังมูลนิธิใกล้สุดอันดับ 1 เท่านั้น
                               if (current.status.isRedCase &&
+                                  current.caseStatus != 'helped' &&
                                   m.rank == 1) ...[
                                 const SizedBox(height: 8),
                                 Row(
@@ -2042,3 +2029,125 @@ void showStrayDetail(BuildContext context, StrayReport r) {
 /// ใช้ในหน้าอื่นเพื่อแปลงระยะทางจากผู้ใช้
 String distanceText(LatLng p) =>
     formatDistance(AppStore.instance.distanceTo(p));
+
+Future<void> _openCaseAndAnimalStatusDialog(
+  BuildContext context,
+  AppStore store,
+  StrayReport report,
+) async {
+  var selectedCaseStatus = report.caseStatus;
+  var selectedAnimalStatus = report.status;
+  final noteCtrl = TextEditingController(text: report.caseNote);
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        backgroundColor: AppColors.cream,
+        title: const Text('อัปเดตสถานะเคสและสภาพสัตว์'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'สถานะการช่วยเหลือเคส',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final entry in const [
+                    ('open', 'รอการช่วยเหลือ'),
+                    ('in_progress', 'กำลังเข้าช่วยเหลือ'),
+                    ('helped', 'ช่วยเหลือแล้ว'),
+                  ])
+                    ChoiceChip(
+                      label: Text(entry.$2, style: const TextStyle(fontSize: 12)),
+                      selected: selectedCaseStatus == entry.$1,
+                      selectedColor: const Color(0xFFDDE7C7),
+                      onSelected: (_) => setDialogState(() {
+                        selectedCaseStatus = entry.$1;
+                        if (entry.$1 == 'helped') {
+                          selectedAnimalStatus = StrayStatus.normal;
+                        }
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'สถานะของสัตว์ปัจจุบัน',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final s in StrayStatus.values)
+                    ChoiceChip(
+                      avatar: Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: pinColor(s),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      label: Text(s.shortLabel,
+                          style: const TextStyle(fontSize: 12)),
+                      selected: selectedAnimalStatus == s,
+                      selectedColor: pinColor(s).withValues(alpha: 0.25),
+                      onSelected: (_) =>
+                          setDialogState(() => selectedAnimalStatus = s),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'บันทึกเพิ่มเติม (ไม่บังคับ)',
+                  hintText: 'เช่น ทำแผลและดูแลเรียบร้อยแล้ว',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(110, 42)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('บันทึก'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  final noteText = noteCtrl.text.trim();
+  noteCtrl.dispose();
+  if (confirmed != true || !context.mounted) return;
+
+  final err = await store.updateStrayCaseStatus(
+    report.id,
+    selectedCaseStatus,
+    caseNote: noteText,
+    animalStatus: selectedAnimalStatus,
+  );
+  if (context.mounted) {
+    showSnack(
+      context,
+      err ??
+          'อัปเดตสถานะเรียบร้อย · สภาพสัตว์: ${selectedAnimalStatus.label}',
+    );
+  }
+}
