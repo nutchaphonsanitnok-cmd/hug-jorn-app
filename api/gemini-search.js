@@ -21,9 +21,13 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-    const prompt = body?.prompt;
-    if (!prompt || typeof prompt !== 'string') {
-      return res.status(400).json({ error: 'Missing prompt' });
+    const parts = Array.isArray(body?.parts)
+      ? body.parts
+      : typeof body?.prompt === 'string' && body.prompt.trim().length > 0
+        ? [{ text: body.prompt }]
+        : null;
+    if (!parts || parts.length === 0) {
+      return res.status(400).json({ error: 'Missing prompt or parts' });
     }
 
     const upstream = await fetch(
@@ -32,7 +36,7 @@ export default async function handler(req, res) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [{ parts }],
           generationConfig: {
             temperature: 0.1,
             responseMimeType: 'application/json',

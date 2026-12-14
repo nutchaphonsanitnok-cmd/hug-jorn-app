@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../data/app_store.dart';
 import '../models/models.dart';
 import '../services/attribute_matching_service.dart';
+import '../services/gemini_search_service.dart';
 import '../services/similarity_service.dart';
 import '../theme.dart';
 import '../utils/format.dart';
@@ -89,6 +90,43 @@ class _LostPetScreenState extends State<LostPetScreen> {
     if (q == null) return;
     setState(() => _searching = true);
 
+    final pets = [..._store.lostPets];
+    if (pets.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _results = const [];
+        _searching = false;
+      });
+      return;
+    }
+
+    // 1. ค้นหาความคล้ายคลึงด้วยภาพผ่าน API ก่อนเพื่อความแม่นยำสูง (ชนิดสัตว์/สายพันธุ์/สีขน/ลักษณะ)
+    final apiMatches = await GeminiSearchService.matchLostPetsByImage(
+      queryImage: q,
+      lostPets: pets,
+    );
+
+    if (apiMatches != null) {
+      final byId = {for (final p in pets) p.id: p};
+      final matches = <_Match>[];
+      for (final item in apiMatches) {
+        final pet = byId[item.petId];
+        if (pet != null) {
+          matches.add(_Match(pet, item.score, detail: item.detail));
+        }
+      }
+      // กรองรายการที่ไม่ตรงเลยออกหากไม่มีตัวไหนใกล้เคียง หรือแสดงเรียงลำดับตามความคล้ายเหมือนเดิม
+      matches.sort((a, b) => b.score.compareTo(a.score));
+      final filtered = matches.where((m) => m.score >= 0.18).toList();
+      if (!mounted) return;
+      setState(() {
+        _results = filtered;
+        _searching = false;
+      });
+      return;
+    }
+
+    // 2. กรณีออฟไลน์/เชื่อมต่อ API ไม่ได้ ใช้การเปรียบเทียบในเครื่องเป็นตัวสำรองอัตโนมัติ
     final qSig = await compute(SimilarityService.fromBytes, q);
     if (qSig == null) {
       if (mounted) {
@@ -99,7 +137,7 @@ class _LostPetScreenState extends State<LostPetScreen> {
     }
 
     final matches = <_Match>[];
-    for (final p in _store.lostPets) {
+    for (final p in pets) {
       final s = await _signatureOf(p);
       if (s != null) {
         matches.add(_Match(p, SimilarityService.compare(qSig, s),
@@ -310,7 +348,23 @@ class _LostPetScreenState extends State<LostPetScreen> {
                   const Padding(
                     padding: EdgeInsets.all(20),
                     child: Center(
-                        child: Text('ไม่พบประกาศที่ตรงกับเงื่อนไขการกรอง')),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.search_off_rounded,
+                              size: 36, color: AppColors.muted),
+                          SizedBox(height: 6),
+                          Text(
+                            'ค้นหาไม่พบ',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.brown,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   )
                 else if (_isGrid)
                   _buildLostPetGrid(_results!)

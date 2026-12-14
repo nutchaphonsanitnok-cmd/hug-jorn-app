@@ -912,6 +912,46 @@ class _MapScreenState extends State<MapScreen> {
                               }
                             : null,
                       ),
+                    ] else if (_query.trim().isNotEmpty &&
+                        !_aiSearching &&
+                        strays.isEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.14),
+                              blurRadius: 14,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.search_off_rounded,
+                                color: AppColors.muted, size: 24),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Text(
+                                'ค้นหาไม่พบ',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.brown,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _clearSearch,
+                              child: const Text('ล้างคำค้นหา'),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -1091,14 +1131,29 @@ class _MapScreenState extends State<MapScreen> {
             Flexible(
               child: strays.isEmpty
                   ? Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        _aiSearching
-                            ? 'กำลังค้นหา...'
-                            : 'ไม่พบสัตว์ที่ตรงกับ "${_query.trim()}"',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            fontSize: 12.5, color: AppColors.muted),
+                      padding: const EdgeInsets.all(18),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (!_aiSearching) ...[
+                            const Icon(Icons.search_off_rounded,
+                                size: 18, color: AppColors.muted),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            _aiSearching ? 'กำลังค้นหา...' : 'ค้นหาไม่พบ',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: _aiSearching
+                                  ? FontWeight.w500
+                                  : FontWeight.w700,
+                              color: _aiSearching
+                                  ? AppColors.muted
+                                  : AppColors.brown,
+                            ),
+                          ),
+                        ],
                       ),
                     )
                   : ListView.separated(
