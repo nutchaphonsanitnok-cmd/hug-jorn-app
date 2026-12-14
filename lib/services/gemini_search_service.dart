@@ -44,7 +44,6 @@ class GeminiSearchService {
   static Future<GeminiSearchResult> search({
     required String query,
     required List<StrayReport> strays,
-    required List<Foundation> foundations,
     required LatLng userLocation,
   }) async {
     final cleanQuery = query.trim();
@@ -58,7 +57,7 @@ class GeminiSearchService {
       );
     }
 
-    // สร้างข้อมูลสรุปแบบกระชับส่งให้ Gemini วิเคราะห์ความหมายภาษาธรรมชาติ
+    // สร้างข้อมูลสรุปเฉพาะเคสสัตว์จรจัดส่งให้ระบบวิเคราะห์ความหมายภาษาธรรมชาติ
     final strayCatalog = strays.take(80).map((s) {
       final km = distanceBetween(userLocation, s.location) / 1000.0;
       return {
@@ -77,36 +76,20 @@ class GeminiSearchService {
       };
     }).toList();
 
-    final foundationCatalog = foundations.where((f) => f.approved).map((f) {
-      final km = distanceBetween(userLocation, f.location) / 1000.0;
-      return {
-        'id': f.id,
-        'name': f.name,
-        'address': f.address,
-        'accepting': f.acceptingCases,
-        'freeSlots': f.availableSlots,
-        'km': double.parse(km.toStringAsFixed(1)),
-      };
-    }).toList();
-
     final prompt = '''
-คุณคือผู้ช่วยค้นหาอัจฉริยะของแอป HUG JORN (ช่วยเหลือสัตว์จรจัดในประเทศไทย)
+คุณคือระบบค้นหาสัตว์จรจัดในแอป HUG JORN (ประเทศไทย)
 คำค้นหาของผู้ใช้: "$cleanQuery"
 
 รายการเคสสัตว์จรจัด (strays):
 ${jsonEncode(strayCatalog)}
 
-รายการมูลนิธิ (foundations):
-${jsonEncode(foundationCatalog)}
-
 กติกา:
-1. วิเคราะห์ความหมายและคำพ้องภาษาไทย/อังกฤษ เช่น "หมา"="สุนัข", "เหมียว"="แมว", "โดนรถชน/เลือดออก/ขาเจ็บ"="บาดเจ็บ/ฉุกเฉิน", "ผอม/หิว"="ขาดอาหาร", "ใกล้ฉัน"=เรียงตาม km น้อยไปมาก, ชื่อสถานที่/สีขน/อาการ/มูลนิธิ
-2. คัดเลือกเฉพาะ id ที่มีอยู่จริงในรายการด้านบน เรียงลำดับจากตรงกับคำค้นหามากที่สุดก่อน
+1. วิเคราะห์ความหมายและคำพ้องภาษาไทย/อังกฤษ เช่น "หมา"="สุนัข", "เหมียว"="แมว", "โดนรถชน/เลือดออก/ขาเจ็บ"="บาดเจ็บ/ฉุกเฉิน", "ผอม/หิว"="ขาดอาหาร", "ใกล้ฉัน"=เรียงตาม km น้อยไปมาก, ชื่อสถานที่/สีขน/ลาย/ขนาด/อาการ
+2. คัดเลือกเฉพาะ id ของสัตว์ที่มีอยู่จริงในรายการด้านบน เรียงลำดับจากตรงกับคำค้นหามากที่สุดก่อน
 3. ตอบเป็น JSON เท่านั้นตามโครงสร้างนี้:
 {
   "summary": "สรุปผลสั้นๆ เป็นภาษาไทย 1 ประโยค",
-  "strayIds": ["id1", "id2"],
-  "foundationIds": ["fid1"]
+  "strayIds": ["id1", "id2"]
 }
 ''';
 
@@ -159,7 +142,6 @@ ${jsonEncode(foundationCatalog)}
         final parsed = _parseJsonPayload(rawText);
         if (parsed != null) {
           final validStrayIds = {for (final s in strays) s.id};
-          final validFoundationIds = {for (final f in foundations) f.id};
 
           final matchedStrays = <String>[];
           for (final item in (parsed['strayIds'] as List? ?? const [])) {
@@ -168,38 +150,29 @@ ${jsonEncode(foundationCatalog)}
               matchedStrays.add(id);
             }
           }
-          final matchedFoundations = <String>[];
-          for (final item in (parsed['foundationIds'] as List? ?? const [])) {
-            final id = item.toString();
-            if (validFoundationIds.contains(id) &&
-                !matchedFoundations.contains(id)) {
-              matchedFoundations.add(id);
-            }
-          }
 
           final summary = (parsed['summary'] as String?)?.trim() ?? '';
           return GeminiSearchResult(
             query: cleanQuery,
             summary: summary.isNotEmpty
                 ? summary
-                : 'Gemini พบ ${matchedStrays.length} เคส และ ${matchedFoundations.length} มูลนิธิ',
+                : 'พบ ${matchedStrays.length} รายการ',
             strayIds: matchedStrays,
-            foundationIds: matchedFoundations,
+            foundationIds: const [],
             usedAi: true,
           );
         }
       } else if (resp != null) {
-        debugPrint('Gemini API HTTP ${resp.statusCode}: ${resp.body}');
+        debugPrint('Search API HTTP ${resp.statusCode}: ${resp.body}');
       }
     } catch (e) {
-      debugPrint('Gemini search error (using local fallback): $e');
+      debugPrint('Search API error (using local fallback): $e');
     }
 
     // Fallback ค้นหาแบบข้อความในเครื่องกรณีออฟไลน์หรือ API ตอบช้า
     return _localFallbackSearch(
       query: cleanQuery,
       strays: strays,
-      foundations: foundations,
       userLocation: userLocation,
     );
   }
@@ -231,7 +204,6 @@ ${jsonEncode(foundationCatalog)}
   static GeminiSearchResult _localFallbackSearch({
     required String query,
     required List<StrayReport> strays,
-    required List<Foundation> foundations,
     required LatLng userLocation,
   }) {
     final tokens = query
@@ -265,17 +237,11 @@ ${jsonEncode(foundationCatalog)}
         .map((s) => s.id)
         .toList();
 
-    final matchedFoundations = foundations
-        .where((f) => f.approved && matchesText('${f.name} ${f.address}'))
-        .map((f) => f.id)
-        .toList();
-
     return GeminiSearchResult(
       query: query,
-      summary:
-          'พบ ${matchedStrays.length} เคส และ ${matchedFoundations.length} มูลนิธิที่ตรงกับ "$query"',
+      summary: 'พบ ${matchedStrays.length} รายการ',
       strayIds: matchedStrays,
-      foundationIds: matchedFoundations,
+      foundationIds: const [],
       usedAi: false,
     );
   }

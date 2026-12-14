@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
@@ -50,6 +52,7 @@ class _MapScreenState extends State<MapScreen> {
   bool _aiSearching = false;
   GeminiSearchResult? _aiResult;
   int _aiSeq = 0;
+  Timer? _searchDebounce;
 
   // ตัวกรองหลายมิติบนแผนที่: ประเภทสัตว์ + ระดับเคส (เลือกผสมได้) + โหมดไล่สีความหนาแน่น
   AnimalType? _typeFilter; // null = ทั้งหมด, dog = หมา, cat = แมว
@@ -84,13 +87,34 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchFocus.removeListener(_onSearchFocusChanged);
     _searchFocus.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
 
+  void _scheduleSearch(String value) {
+    _searchDebounce?.cancel();
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      _aiSeq++;
+      setState(() {
+        _query = '';
+        _aiResult = null;
+        _aiSearching = false;
+      });
+      return;
+    }
+    setState(() => _query = value);
+    _searchDebounce = Timer(const Duration(milliseconds: 550), () {
+      if (!mounted) return;
+      _runGeminiSearch();
+    });
+  }
+
   Future<void> _runGeminiSearch() async {
+    _searchDebounce?.cancel();
     final q = _searchCtrl.text.trim();
     if (q.isEmpty) {
       setState(() {
@@ -108,7 +132,6 @@ class _MapScreenState extends State<MapScreen> {
     final res = await GeminiSearchService.search(
       query: q,
       strays: _store.strayByDistance(),
-      foundations: _store.nearestFoundations(),
       userLocation: _store.userLocation,
     );
     if (!mounted || seq != _aiSeq) return;
@@ -119,6 +142,7 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _clearSearch() {
+    _searchDebounce?.cancel();
     _aiSeq++;
     _searchCtrl.clear();
     setState(() {
@@ -439,24 +463,7 @@ class _MapScreenState extends State<MapScreen> {
 
   List<Foundation> _visibleFoundations() {
     if (!_showFoundations) return const [];
-    final q = _query.trim().toLowerCase();
-    final list = _store.nearestFoundations();
-    if (q.isEmpty) return list;
-
-    final ai = _aiResult;
-    if (ai != null && ai.query.toLowerCase() == q) {
-      final byId = {for (final f in list) f.id: f};
-      return [
-        for (final id in ai.foundationIds)
-          if (byId.containsKey(id)) byId[id]!,
-      ];
-    }
-
-    return list
-        .where((f) =>
-            f.name.toLowerCase().contains(q) ||
-            f.address.toLowerCase().contains(q))
-        .toList();
+    return _store.nearestFoundations();
   }
 
   void _focusStray(StrayReport s) {
@@ -747,13 +754,9 @@ class _MapScreenState extends State<MapScreen> {
                   if (!isTypingSearch) ...[
                     const SizedBox(height: 10),
                     _buildFilterChipsRow(),
-                    if (_aiResult != null && _query.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      _buildAiSummaryBanner(_aiResult!),
-                    ],
                   ] else if (_query.isNotEmpty || _aiSearching) ...[
                     const SizedBox(height: 8),
-                    _buildSearchOverlayPanel(strays, foundations),
+                    _buildSearchOverlayPanel(strays),
                   ],
                 ],
               ),
@@ -957,19 +960,11 @@ class _MapScreenState extends State<MapScreen> {
                 controller: _searchCtrl,
                 focusNode: _searchFocus,
                 textInputAction: TextInputAction.search,
-                onChanged: (v) {
-                  setState(() {
-                    _query = v;
-                    if (v.trim().isEmpty) {
-                      _aiResult = null;
-                      _aiSearching = false;
-                    }
-                  });
-                },
+                onChanged: _scheduleSearch,
                 onSubmitted: (_) => _runGeminiSearch(),
                 style: const TextStyle(fontSize: 14, color: AppColors.brown),
                 decoration: const InputDecoration(
-                  hintText: 'ค้นหาสัตว์ อาการ หรือถาม Gemini AI...',
+                  hintText: 'ค้นหา',
                   hintStyle: TextStyle(color: Color(0xFF70757A), fontSize: 14),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
@@ -1004,9 +999,9 @@ class _MapScreenState extends State<MapScreen> {
                     child: const Padding(
                       padding: EdgeInsets.all(8),
                       child: Icon(
-                        Icons.auto_awesome,
-                        size: 19,
-                        color: _googleBlue,
+                        Icons.search,
+                        size: 20,
+                        color: Color(0xFF5F6368),
                       ),
                     ),
                   ),
@@ -1062,53 +1057,7 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Widget _buildAiSummaryBanner(GeminiSearchResult ai) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _googleBlue.withValues(alpha: 0.3)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.auto_awesome, size: 16, color: _googleBlue),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              ai.summary,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.brown,
-              ),
-            ),
-          ),
-          InkWell(
-            onTap: _clearSearch,
-            child: const Padding(
-              padding: EdgeInsets.all(2),
-              child: Icon(Icons.close, size: 16, color: AppColors.muted),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSearchOverlayPanel(
-    List<StrayReport> strays,
-    List<Foundation> foundations,
-  ) {
+  Widget _buildSearchOverlayPanel(List<StrayReport> strays) {
     final maxH = (MediaQuery.sizeOf(context).height -
             MediaQuery.viewInsetsOf(context).bottom -
             MediaQuery.paddingOf(context).top -
@@ -1130,119 +1079,68 @@ class _MapScreenState extends State<MapScreen> {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // ปุ่มเรียก Gemini AI วิเคราะห์คำค้นหา
-            ListTile(
-              dense: true,
-              leading: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE8F0FE),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: _aiSearching
-                    ? const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: _googleBlue,
-                        ),
-                      )
-                    : const Icon(Icons.auto_awesome,
-                        size: 18, color: _googleBlue),
+            if (_aiSearching)
+              const LinearProgressIndicator(
+                minHeight: 2.5,
+                color: _googleBlue,
+                backgroundColor: Color(0xFFE8F0FE),
               ),
-              title: Text(
-                _aiSearching
-                    ? 'Gemini AI กำลังวิเคราะห์คำค้นหา...'
-                    : 'ค้นหาอัจฉริยะด้วย Gemini AI: "${_query.trim()}"',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: _googleBlue,
-                ),
-              ),
-              subtitle: _aiResult != null &&
-                      _aiResult!.query.toLowerCase() ==
-                          _query.trim().toLowerCase()
-                  ? Text(
-                      _aiResult!.summary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 11.5, color: AppColors.brown),
+            Flexible(
+              child: strays.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        _aiSearching
+                            ? 'กำลังค้นหา...'
+                            : 'ไม่พบสัตว์ที่ตรงกับ "${_query.trim()}"',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontSize: 12.5, color: AppColors.muted),
+                      ),
                     )
-                  : const Text(
-                      'แตะหรือกดปุ่มค้นหาบนแป้นพิมพ์เพื่อให้ AI ช่วยจับคู่สัตว์/อาการ/มูลนิธิ',
-                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      itemCount: strays.length > 10 ? 10 : strays.length,
+                      separatorBuilder: (_, __) => const Divider(
+                        height: 1,
+                        indent: 58,
+                        color: AppColors.border,
+                      ),
+                      itemBuilder: (_, i) {
+                        final s = strays[i];
+                        return ListTile(
+                          dense: true,
+                          leading: CircleAvatar(
+                            radius: 16,
+                            backgroundColor:
+                                pinColor(s.status).withValues(alpha: 0.16),
+                            child: Icon(Icons.pets,
+                                size: 16, color: pinColor(s.status)),
+                          ),
+                          title: Text(
+                            s.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            '${s.status.label} · ห่าง ${formatDistance(_store.distanceTo(s.location))}',
+                            style: const TextStyle(
+                                fontSize: 11.5, color: AppColors.muted),
+                          ),
+                          onTap: () {
+                            _searchFocus.unfocus();
+                            _focusStray(s);
+                          },
+                        );
+                      },
                     ),
-              onTap: _aiSearching ? null : _runGeminiSearch,
             ),
-            if (foundations.isNotEmpty || strays.isNotEmpty)
-              const Divider(height: 1, color: AppColors.border),
-            for (final f in foundations.take(3))
-              ListTile(
-                dense: true,
-                leading: const CircleAvatar(
-                  radius: 16,
-                  backgroundColor: Color(0xFFE8F0FE),
-                  child: Icon(Icons.home_work_outlined,
-                      size: 16, color: _googleBlue),
-                ),
-                title: Text(
-                  f.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  'มูลนิธิ · ห่าง ${formatDistance(_store.distanceTo(f.location))}',
-                  style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
-                ),
-                onTap: () {
-                  _searchFocus.unfocus();
-                  _focusFoundation(f);
-                },
-              ),
-            for (final s in strays.take(6))
-              ListTile(
-                dense: true,
-                leading: CircleAvatar(
-                  radius: 16,
-                  backgroundColor: pinColor(s.status).withValues(alpha: 0.16),
-                  child: Icon(Icons.pets, size: 16, color: pinColor(s.status)),
-                ),
-                title: Text(
-                  s.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  '${s.status.label} · ห่าง ${formatDistance(_store.distanceTo(s.location))}',
-                  style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
-                ),
-                onTap: () {
-                  _searchFocus.unfocus();
-                  _focusStray(s);
-                },
-              ),
-            if (!_aiSearching && strays.isEmpty && foundations.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(14),
-                child: Text(
-                  'ไม่พบรายการที่ตรงตรงตัว ลองกด "ค้นหาอัจฉริยะด้วย Gemini AI" ด้านบนได้เลยครับ',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
-                ),
-              ),
           ],
         ),
       ),
