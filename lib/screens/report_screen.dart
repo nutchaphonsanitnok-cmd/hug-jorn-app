@@ -988,6 +988,7 @@ class _FullScreenLocationPickerPageState
   late LatLng _pin = widget.initialPin;
   PlaceSuggestion? _place;
   PlaceSuggestion? _currentLocPlace;
+  List<PlaceSuggestion> _nearbyPlaces = const [];
   List<PlaceSuggestion> _suggestions = const [];
 
   bool _mapReady = false;
@@ -1032,11 +1033,18 @@ class _FullScreenLocationPickerPageState
     _geocodeTimer?.cancel();
     setState(() => _loadingAddress = true);
     _geocodeTimer = Timer(const Duration(milliseconds: 450), () async {
-      final res = await GeocodingService.reverseGeocode(target);
+      final list = await GeocodingService.nearbyPlaces(target, limit: 3);
       if (!mounted) return;
       setState(() {
         _loadingAddress = false;
-        _place = res;
+        _nearbyPlaces = list;
+        _place = list.isNotEmpty
+            ? PlaceSuggestion(
+                title: list.first.title,
+                subtitle: list.first.subtitle,
+                location: target,
+              )
+            : null;
       });
     });
   }
@@ -1053,7 +1061,10 @@ class _FullScreenLocationPickerPageState
     }
     setState(() => _searchingPlaces = true);
     _searchTimer = Timer(const Duration(milliseconds: 450), () async {
-      final list = await GeocodingService.searchPlaces(clean);
+      final list = await GeocodingService.searchPlaces(
+        clean,
+        bias: _store.userLocation,
+      );
       if (!mounted) return;
       setState(() {
         _searchingPlaces = false;
@@ -1425,6 +1436,57 @@ class _FullScreenLocationPickerPageState
                                 ),
                               ],
                             ),
+                            if (_nearbyPlaces.length > 1) ...[
+                              const SizedBox(height: 8),
+                              const Divider(height: 1, color: AppColors.border),
+                              for (final alt in _nearbyPlaces.skip(1).take(2))
+                                InkWell(
+                                  onTap: () => _pickSuggestion(alt),
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 8),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.location_on_outlined,
+                                          color: AppColors.muted,
+                                          size: 19,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                alt.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.brown,
+                                                ),
+                                              ),
+                                              if (alt.subtitle.isNotEmpty)
+                                                Text(
+                                                  '${(distanceBetween(_store.userLocation, alt.location) / 1000.0).toStringAsFixed(1)} กม. · ${alt.subtitle}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 11.5,
+                                                    color: AppColors.muted,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
                             if (_currentLocPlace != null && distKm >= 0.05) ...[
                               const SizedBox(height: 10),
                               const Divider(height: 1, color: AppColors.border),
