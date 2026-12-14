@@ -21,12 +21,12 @@ import 'home_shell.dart';
 
 const Color _googleBlue = Color(0xFF1A73E8);
 
-/// สีหมุดตามระดับสภาพสัตว์: เขียว = ปกติ, ส้ม = ขาดอาหาร, แดง = บาดเจ็บ / ฉุกเฉิน
+/// สีหมุดตามระดับสภาพสัตว์ (3 สี): เขียว = ปกติ, ส้ม = บาดเจ็บและขาดอาหาร, แดง = ฉุกเฉิน
 Color pinColor(StrayStatus s) => switch (s) {
       StrayStatus.normal => const Color(0xFF34A853), // เขียว: สภาพปกติ
       StrayStatus.malnourished => const Color(0xFFFA7B17), // ส้ม: ขาดอาหาร/ทุพโภชนาการ
-      StrayStatus.injured => const Color(0xFFEF5350), // แดง: บาดเจ็บ
-      StrayStatus.urgent => const Color(0xFFC62828), // แดงเข้ม: ฉุกเฉิน
+      StrayStatus.injured => const Color(0xFFFA7B17), // ส้ม: บาดเจ็บ
+      StrayStatus.urgent => const Color(0xFFD32F2F), // แดง: ฉุกเฉิน
     };
 
 Color statusColor(StrayStatus s) => pinColor(s);
@@ -732,7 +732,10 @@ class _MapScreenState extends State<MapScreen> {
                               color: pinColor(s.status),
                               icon: Icons.pets_rounded,
                               isSelected: activeStray == s,
-                              onTap: () => _focusStray(s),
+                              onTap: () {
+                                _focusStray(s);
+                                showStrayDetail(context, s);
+                              },
                             ),
                           ),
                     ],
@@ -1256,7 +1259,7 @@ class _MapScreenState extends State<MapScreen> {
           const SizedBox(width: 8),
           _FloatingFilterPill(
             icon: Icons.emergency_outlined,
-            iconColor: const Color(0xFFC62828),
+            iconColor: const Color(0xFFD32F2F),
             label: 'ฉุกเฉิน',
             selected: hasUrgent,
             onTap: () => setState(() {
@@ -1270,7 +1273,7 @@ class _MapScreenState extends State<MapScreen> {
           const SizedBox(width: 8),
           _FloatingFilterPill(
             icon: Icons.healing_outlined,
-            iconColor: const Color(0xFFEF5350),
+            iconColor: const Color(0xFFFA7B17),
             label: 'บาดเจ็บ',
             selected: hasInjured,
             onTap: () => setState(() {
@@ -1969,31 +1972,37 @@ void showStrayDetail(BuildContext context, StrayReport r) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    barrierColor: Colors.black.withValues(alpha: 0.2),
     backgroundColor: AppColors.cream,
     shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (ctx) => ListenableBuilder(
-      listenable: store,
-      builder: (ctx, _) {
-        final current =
-            store.strays.where((s) => s.id == r.id).firstOrNull ?? r;
-        final knnFoundations = store.knnFoundationsNear(
-          current.location,
-          k: 3,
-        );
-        final me = store.currentUser;
-        final canUpdateCaseStatus = me != null &&
-            (me.role == UserRole.admin ||
-                me.role == UserRole.foundation ||
-                me.id == current.reportedByUid);
+    builder: (ctx) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.5,
+      minChildSize: 0.32,
+      maxChildSize: 0.9,
+      snap: true,
+      snapSizes: const [0.5, 0.9],
+      builder: (ctx, scrollController) => ListenableBuilder(
+        listenable: store,
+        builder: (ctx, _) {
+          final current =
+              store.strays.where((s) => s.id == r.id).firstOrNull ?? r;
+          final knnFoundations = store.knnFoundationsNear(
+            current.location,
+            k: 3,
+          );
+          final me = store.currentUser;
+          final canUpdateCaseStatus = me != null &&
+              (me.role == UserRole.admin ||
+                  me.role == UserRole.foundation ||
+                  me.id == current.reportedByUid);
 
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
-            ),
+          return SafeArea(
+            top: false,
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2397,15 +2406,15 @@ void showStrayDetail(BuildContext context, StrayReport r) {
                           ),
                         ),
                       ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-          ),
-        );
-      },
-    ),
-  );
+            );
+          },
+        ),
+      ),
+    );
 }
 
 /// ใช้ในหน้าอื่นเพื่อแปลงระยะทางจากผู้ใช้
