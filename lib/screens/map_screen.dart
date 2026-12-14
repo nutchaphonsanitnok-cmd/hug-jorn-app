@@ -736,6 +736,7 @@ class _MapScreenState extends State<MapScreen> {
 
             // 2. Floating Search Bar + Quick Category Chips ด้านบน (สไตล์ Google Maps)
             Positioned(
+              key: const ValueKey('map_search_top_overlay'),
               top: topPad + 10,
               left: 14,
               right: 14,
@@ -919,118 +920,144 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Widget _buildFloatingSearchBar() {
-    return Container(
-      height: 50,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.14),
-            blurRadius: 14,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          const SizedBox(width: 14),
-          if (_searchFocused)
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () => _searchFocus.unfocus(),
-              child: const Padding(
-                padding: EdgeInsets.all(2),
-                child: Icon(Icons.arrow_back, color: Color(0xFF5F6368), size: 22),
-              ),
-            )
-          else
-            const Icon(Icons.search, color: Color(0xFF5F6368), size: 22),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              controller: _searchCtrl,
-              focusNode: _searchFocus,
-              textInputAction: TextInputAction.search,
-              onChanged: (v) {
-                setState(() {
-                  _query = v;
-                  if (v.trim().isEmpty) {
-                    _aiResult = null;
-                    _aiSearching = false;
-                  }
-                });
+    return Material(
+      key: const ValueKey('map_floating_search_bar'),
+      color: Colors.white,
+      elevation: 4,
+      shadowColor: Colors.black26,
+      borderRadius: BorderRadius.circular(28),
+      child: SizedBox(
+        height: 50,
+        child: Row(
+          children: [
+            // ปุ่มซ้ายคงที่ชนิด Widget เดิมตลอด (ไม่ใช้ Focusable widget เพื่อไม่ให้แย่งโฟกัส TextField บน Web)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                if (_searchFocused) {
+                  _searchFocus.unfocus();
+                } else {
+                  _searchFocus.requestFocus();
+                }
               },
-              onSubmitted: (_) => _runGeminiSearch(),
-              style: const TextStyle(fontSize: 14, color: AppColors.brown),
-              decoration: const InputDecoration(
-                hintText: 'ค้นหาสัตว์ อาการ หรือถาม Gemini AI...',
-                hintStyle: TextStyle(color: Color(0xFF70757A), fontSize: 14),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                filled: false,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-          ),
-          if (_aiSearching)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10),
               child: SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.2,
-                  color: _googleBlue,
+                width: 46,
+                height: 50,
+                child: Icon(
+                  _searchFocused ? Icons.arrow_back : Icons.search,
+                  color: const Color(0xFF5F6368),
+                  size: 22,
                 ),
               ),
-            )
-          else if (_query.isNotEmpty) ...[
-            IconButton(
-              tooltip: 'ค้นหาด้วย Gemini AI',
-              visualDensity: VisualDensity.compact,
-              onPressed: _runGeminiSearch,
-              icon: const Icon(
-                Icons.auto_awesome,
-                size: 19,
-                color: _googleBlue,
+            ),
+            Expanded(
+              key: const ValueKey('map_search_expanded'),
+              child: TextField(
+                key: const ValueKey('map_search_textfield'),
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                textInputAction: TextInputAction.search,
+                onChanged: (v) {
+                  setState(() {
+                    _query = v;
+                    if (v.trim().isEmpty) {
+                      _aiResult = null;
+                      _aiSearching = false;
+                    }
+                  });
+                },
+                onSubmitted: (_) => _runGeminiSearch(),
+                style: const TextStyle(fontSize: 14, color: AppColors.brown),
+                decoration: const InputDecoration(
+                  hintText: 'ค้นหาสัตว์ อาการ หรือถาม Gemini AI...',
+                  hintStyle: TextStyle(color: Color(0xFF70757A), fontSize: 14),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(vertical: 12),
+                ),
               ),
             ),
-            IconButton(
-              tooltip: 'ล้างคำค้นหา',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close, size: 18, color: Color(0xFF5F6368)),
-              onPressed: _clearSearch,
+            // กลุ่มปุ่มด้านขวาแยกไว้ใน Row ย่อยเพื่อไม่เปลี่ยนโครงสร้าง/จำนวนลูกของ Row หลักรอบ TextField
+            Row(
+              key: const ValueKey('map_search_trailing'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_aiSearching)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: _googleBlue,
+                      ),
+                    ),
+                  )
+                else if (_query.isNotEmpty) ...[
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _runGeminiSearch,
+                    child: const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Icon(
+                        Icons.auto_awesome,
+                        size: 19,
+                        color: _googleBlue,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _clearSearch,
+                    child: const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Icon(
+                        Icons.close,
+                        size: 18,
+                        color: Color(0xFF5F6368),
+                      ),
+                    ),
+                  ),
+                ],
+                if (!_searchFocused)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, right: 6),
+                    child: Badge(
+                      isLabelVisible: _activeFilterCount > 0,
+                      label: Text('$_activeFilterCount'),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _openFilterSheet,
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: _activeFilterCount > 0
+                                ? _googleBlue
+                                : const Color(0xFFF1F3F4),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.tune,
+                            size: 19,
+                            color: _activeFilterCount > 0
+                                ? Colors.white
+                                : const Color(0xFF3C4043),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 8),
+              ],
             ),
           ],
-          if (!_searchFocused) ...[
-            const SizedBox(width: 2),
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: Badge(
-                isLabelVisible: _activeFilterCount > 0,
-                label: Text('$_activeFilterCount'),
-                child: IconButton(
-                  tooltip: 'ฟิลเตอร์การกรองและโหมดความหนาแน่น',
-                  visualDensity: VisualDensity.compact,
-                  style: IconButton.styleFrom(
-                    backgroundColor: _activeFilterCount > 0
-                        ? _googleBlue
-                        : const Color(0xFFF1F3F4),
-                    foregroundColor: _activeFilterCount > 0
-                        ? Colors.white
-                        : const Color(0xFF3C4043),
-                  ),
-                  icon: const Icon(Icons.tune, size: 19),
-                  onPressed: _openFilterSheet,
-                ),
-              ),
-            ),
-          ] else
-            const SizedBox(width: 6),
-        ],
+        ),
       ),
     );
   }
