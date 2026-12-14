@@ -1965,25 +1965,68 @@ class AppStore extends ChangeNotifier {
             snap.docs.map((d) => ChatMessage.fromMap(d.id, d.data())).toList());
   }
 
-  Future<String?> sendChatMessage(String roomId, String text) async {
+  Future<String?> sendChatMessage(
+    String roomId,
+    String text, {
+    Uint8List? imageBytes,
+    LatLng? location,
+    String? locationLabel,
+  }) async {
     final me = currentUser;
-    final clean = _clipText(text, 1000);
     if (!firebaseReady || me == null) return 'กรุณาเข้าสู่ระบบก่อนส่งข้อความ';
-    if (clean.isEmpty) return null;
+
+    final cleanText = _clipText(text, 1000);
+    if (cleanText.isEmpty && imageBytes == null && location == null) {
+      return null;
+    }
+
     try {
+      String uploadedImageUrl = '';
+      String msgType = 'text';
+      String finalText = cleanText;
+      String roomPreview = cleanText;
+
+      if (imageBytes != null) {
+        uploadedImageUrl = await FirebaseMediaService.uploadImage(
+          bytes: imageBytes,
+          storagePath:
+              'stray_reports/chat_${roomId}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+          maxFallbackBytes: 120 * 1024,
+        );
+        if (uploadedImageUrl.isEmpty) {
+          return 'ไม่สามารถอัปโหลดรูปภาพได้ กรุณาลองใหม่';
+        }
+        msgType = 'image';
+        finalText = cleanText.isNotEmpty ? cleanText : '[รูปภาพ]';
+        roomPreview = cleanText.isNotEmpty ? '📷 $cleanText' : '📷 ส่งรูปภาพ';
+      } else if (location != null) {
+        finalText = _clipText(
+          ChatMessage.encodeLocationText(location, label: locationLabel),
+          1000,
+        );
+        roomPreview = _clipText(
+          (locationLabel != null && locationLabel.trim().isNotEmpty)
+              ? '📍 ${locationLabel.trim()}'
+              : '📍 แชร์ตำแหน่งพิกัด',
+          1000,
+        );
+      }
+
       final msgId = _newId('msg');
       final msg = ChatMessage(
         id: msgId,
         senderUid: me.id,
         senderName: _clipText(me.name, 100),
         senderRole: me.role.name,
-        text: clean,
+        text: finalText,
+        imageUrl: uploadedImageUrl,
+        type: msgType,
       );
       final roomRef = _db.collection('chat_rooms').doc(roomId);
       await roomRef.collection('messages').doc(msgId).set(msg.toMap());
       try {
         await roomRef.update({
-          'lastMessage': clean,
+          'lastMessage': roomPreview,
           'lastMessageAt': FieldValue.serverTimestamp(),
         });
       } catch (e) {

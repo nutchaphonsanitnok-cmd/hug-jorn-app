@@ -1307,6 +1307,8 @@ class ChatMessage {
     required this.senderName,
     required this.senderRole,
     required this.text,
+    this.imageUrl = '',
+    this.type = 'text',
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -1315,13 +1317,60 @@ class ChatMessage {
   final String senderName;
   final String senderRole;
   final String text;
+  final String imageUrl;
+  final String type; // 'text' | 'image' | 'system'
   final DateTime createdAt;
+
+  static final RegExp _locationPrefixRe =
+      RegExp(r'^\[LOCATION:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\]\s*(.*)$',
+          dotAll: true);
+
+  bool get hasImage => imageUrl.trim().isNotEmpty;
+
+  LatLng? get locationPoint {
+    final m = _locationPrefixRe.firstMatch(text.trim());
+    if (m == null) return null;
+    final lat = double.tryParse(m.group(1) ?? '');
+    final lng = double.tryParse(m.group(2) ?? '');
+    if (lat == null || lng == null) return null;
+    return LatLng(lat, lng);
+  }
+
+  bool get hasLocation => locationPoint != null;
+
+  String get locationLabel {
+    final m = _locationPrefixRe.firstMatch(text.trim());
+    if (m == null) return '';
+    final label = (m.group(3) ?? '').trim();
+    if (label.isNotEmpty) return label;
+    final p = locationPoint;
+    return p != null
+        ? '${p.latitude.toStringAsFixed(5)}, ${p.longitude.toStringAsFixed(5)}'
+        : '';
+  }
+
+  String get displayText {
+    if (hasLocation) return locationLabel;
+    if (hasImage && text.trim() == '[รูปภาพ]') return '';
+    return text;
+  }
+
+  static String encodeLocationText(LatLng point, {String? label}) {
+    final cleanLabel = (label ?? '').trim();
+    final coord =
+        '${point.latitude.toStringAsFixed(6)},${point.longitude.toStringAsFixed(6)}';
+    return cleanLabel.isNotEmpty
+        ? '[LOCATION:$coord] $cleanLabel'
+        : '[LOCATION:$coord]';
+  }
 
   Map<String, dynamic> toMap() => {
         'senderUid': senderUid,
         'senderName': senderName,
         'senderRole': senderRole,
         'text': text,
+        if (imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+        'type': type,
         'createdAt': Timestamp.fromDate(createdAt),
       };
 
@@ -1332,6 +1381,8 @@ class ChatMessage {
       senderName: (map['senderName'] as String?) ?? 'ผู้ใช้งาน',
       senderRole: (map['senderRole'] as String?) ?? 'member',
       text: (map['text'] as String?) ?? '',
+      imageUrl: (map['imageUrl'] as String?) ?? '',
+      type: (map['type'] as String?) ?? 'text',
       createdAt: _parseDateTime(map['createdAt']),
     );
   }

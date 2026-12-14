@@ -168,7 +168,7 @@ class _StrayReportFormState extends State<StrayReportForm> {
     final result = await Navigator.of(context).push<({LatLng pin, PlaceSuggestion? place})>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => _FullScreenLocationPickerPage(
+        builder: (_) => FullScreenLocationPickerPage(
           initialPin: _pin,
           initialPlace: _pinPlace,
         ),
@@ -963,8 +963,9 @@ class _CenterDropPin extends StatelessWidget {
 }
 
 /// หน้าเลือกตำแหน่งเต็มจอสไตล์ GrabMaps: ลากเลื่อนแผนที่ใต้หมุด + แสดงตำแหน่งปัจจุบัน + ค้นหาสถานที่ + แสดงชื่อถนน/แขวง/เขต
-class _FullScreenLocationPickerPage extends StatefulWidget {
-  const _FullScreenLocationPickerPage({
+class FullScreenLocationPickerPage extends StatefulWidget {
+  const FullScreenLocationPickerPage({
+    super.key,
     required this.initialPin,
     this.initialPlace,
   });
@@ -973,12 +974,12 @@ class _FullScreenLocationPickerPage extends StatefulWidget {
   final PlaceSuggestion? initialPlace;
 
   @override
-  State<_FullScreenLocationPickerPage> createState() =>
+  State<FullScreenLocationPickerPage> createState() =>
       _FullScreenLocationPickerPageState();
 }
 
 class _FullScreenLocationPickerPageState
-    extends State<_FullScreenLocationPickerPage> {
+    extends State<FullScreenLocationPickerPage> {
   final _store = AppStore.instance;
   final _map = MapController();
   final _searchCtrl = TextEditingController();
