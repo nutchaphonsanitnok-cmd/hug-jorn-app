@@ -248,6 +248,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             child: StreamBuilder<List<ChatMessage>>(
               stream: _store.chatMessagesStream(widget.room.id),
               builder: (context, snap) {
+                if (snap.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'ไม่สามารถโหลดข้อความแชทได้: ${snap.error}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.muted),
+                      ),
+                    ),
+                  );
+                }
                 if (snap.connectionState == ConnectionState.waiting &&
                     !snap.hasData) {
                   return const Center(child: CircularProgressIndicator());
@@ -371,6 +383,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   Expanded(
                     child: TextField(
                       controller: _ctrl,
+                      minLines: 1,
+                      maxLines: 4,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _send(),
                       decoration: const InputDecoration(

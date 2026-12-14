@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "855757301228",
+    "firebase_url": "https://strayanimalapp-default-rtdb.firebaseio.com",
+    "project_id": "strayanimalapp",
+    "storage_bucket": "strayanimalapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:855757301228:android:11bd05e8b54f3b8c284cc9",
+        "android_client_info": {
+          "package_name": "com.example.stray_animal_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "855757301228-2rqba2i43bjpkf9mbm1abb1f0b752nv5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.stray_animal_app",
+            "certificate_hash": "1d0880b08848a7ac89068ea953b8a8f84ec85d00"
+          }
+        },
+        {
+          "client_id": "855757301228-c1sc02te35qp3u4cg29ggsojtsimoki9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAEKwNEaIwSI363sp65plYb58NZjw1ZoR0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "855757301228-c1sc02te35qp3u4cg29ggsojtsimoki9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

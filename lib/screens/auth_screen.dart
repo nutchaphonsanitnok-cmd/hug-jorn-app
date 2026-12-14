@@ -269,6 +269,38 @@ class _AuthScreenState extends State<AuthScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (_store.lastError != null || !_store.firebaseReady) ...[
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            margin: const EdgeInsets.only(bottom: 14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF1F1),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFF5C2C7)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline,
+                                  color: Color(0xFFB02A37),
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _store.lastError ??
+                                        'ไม่สามารถเชื่อมต่อระบบ Firebase ได้ กรุณาตรวจสอบอินเทอร์เน็ตและการตั้งค่าแอป',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF842029),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(

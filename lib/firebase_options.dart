@@ -15,7 +15,7 @@ class DefaultFirebaseOptions {
     }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
-        return web;
+        return android;
       case TargetPlatform.iOS:
         return web;
       case TargetPlatform.macOS:
@@ -28,6 +28,15 @@ class DefaultFirebaseOptions {
         return web;
     }
   }
+
+  static const FirebaseOptions android = FirebaseOptions(
+    apiKey: 'AIzaSyAEKwNEaIwSI363sp65plYb58NZjw1ZoR0',
+    appId: '1:855757301228:android:11bd05e8b54f3b8c284cc9',
+    messagingSenderId: '855757301228',
+    projectId: 'strayanimalapp',
+    databaseURL: 'https://strayanimalapp-default-rtdb.firebaseio.com',
+    storageBucket: 'strayanimalapp.firebasestorage.app',
+  );
 
   static const FirebaseOptions web = FirebaseOptions(
     apiKey: 'AIzaSyAe9MJg6D09_udyKp5q9mpSSFSqimCJ4H0',

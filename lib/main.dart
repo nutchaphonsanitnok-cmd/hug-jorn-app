@@ -1,5 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'data/app_store.dart';
 import 'firebase_options.dart';
@@ -9,10 +11,30 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      statusBarBrightness: Brightness.light,
+      systemNavigationBarColor: Color(0xFFFFFBF4),
+      systemNavigationBarIconBrightness: Brightness.dark,
+    ),
+  );
   try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        // ใช้ค่าตั้งค่าจาก android/app/google-services.json อัตโนมัติเมื่อมีไฟล์
+        await Firebase.initializeApp();
+      } catch (_) {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+      }
+    } else {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    }
     await AppStore.instance.initFirebase();
   } catch (e, st) {
     debugPrint('Firebase initialization error: $e\n$st');

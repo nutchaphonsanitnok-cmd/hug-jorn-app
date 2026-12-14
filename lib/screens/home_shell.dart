@@ -26,6 +26,7 @@ class HomeShell extends StatelessWidget {
       listenable: AppStore.instance,
       builder: (context, _) {
         final index = AppStore.instance.currentTab;
+        final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 80;
         return Scaffold(
           extendBody: true,
           body: IndexedStack(
@@ -38,14 +39,16 @@ class HomeShell extends StatelessWidget {
               const ProfileScreen(),
             ],
           ),
-          bottomNavigationBar: SafeArea(
-            minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: PillNavBar(
-              items: _items,
-              index: index,
-              onTap: (i) => AppStore.instance.setTab(i),
-            ),
-          ),
+          bottomNavigationBar: keyboardOpen
+              ? null
+              : SafeArea(
+                  minimum: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: PillNavBar(
+                    items: _items,
+                    index: index,
+                    onTap: (i) => AppStore.instance.setTab(i),
+                  ),
+                ),
         );
       },
     );

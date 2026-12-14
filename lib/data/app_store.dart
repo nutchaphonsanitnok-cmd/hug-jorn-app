@@ -5,6 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/models.dart';
@@ -605,7 +607,37 @@ class AppStore extends ChangeNotifier {
         }
       } else if (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS) {
-        cred = await _auth.signInWithProvider(provider);
+        final googleSignIn = GoogleSignIn(
+          scopes: const ['email', 'profile'],
+          serverClientId: defaultTargetPlatform == TargetPlatform.android
+              ? '855757301228-c1sc02te35qp3u4cg29ggsojtsimoki9.apps.googleusercontent.com'
+              : null,
+        );
+        // ล้างแคชบัญชีเดิมก่อนเพื่อให้หน้าเลือกบัญชี Google แสดงทุกครั้ง
+        try {
+          await googleSignIn.signOut();
+        } catch (_) {}
+        final googleUser = await googleSignIn.signIn();
+        if (googleUser == null) {
+          return (
+            error: 'ยกเลิกการเข้าสู่ระบบด้วย Google',
+            isNewUser: false,
+            redirected: false,
+          );
+        }
+        final googleAuth = await googleUser.authentication;
+        if (googleAuth.idToken == null && googleAuth.accessToken == null) {
+          return (
+            error: 'ไม่สามารถรับโทเค็นยืนยันตัวตนจาก Google ได้ กรุณาลองใหม่',
+            isNewUser: false,
+            redirected: false,
+          );
+        }
+        final credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+        cred = await _auth.signInWithCredential(credential);
       } else {
         return (
           error:
@@ -637,6 +669,37 @@ class AppStore extends ChangeNotifier {
     } on FirebaseAuthException catch (e) {
       return (
         error: _thaiAuthError(e),
+        isNewUser: false,
+        redirected: false,
+      );
+    } on PlatformException catch (e) {
+      final msg = '${e.code} ${e.message ?? ''} ${e.details ?? ''}';
+      if (e.code == 'sign_in_canceled') {
+        return (
+          error: 'ยกเลิกการเข้าสู่ระบบด้วย Google',
+          isNewUser: false,
+          redirected: false,
+        );
+      }
+      if (msg.contains('ApiException: 10') ||
+          msg.contains('12500') ||
+          e.code == 'sign_in_failed') {
+        return (
+          error:
+              'เข้าสู่ระบบด้วย Google ไม่สำเร็จ (รหัส 10): ยังไม่ได้ลงทะเบียนแอป Android และค่า SHA-1 ใน Firebase Console หรือยังไม่ได้ใส่ไฟล์ google-services.json',
+          isNewUser: false,
+          redirected: false,
+        );
+      }
+      if (e.code == 'network_error' || msg.contains('ApiException: 7')) {
+        return (
+          error: 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาตรวจสอบสัญญาณแล้วลองใหม่',
+          isNewUser: false,
+          redirected: false,
+        );
+      }
+      return (
+        error: 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ: ${e.message ?? e.code}',
         isNewUser: false,
         redirected: false,
       );
@@ -954,6 +1017,13 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      try {
+        await GoogleSignIn().signOut();
+      } catch (_) {}
+    }
     if (firebaseReady) {
       await _auth.signOut();
     } else {
@@ -1755,6 +1825,12 @@ class AppStore extends ChangeNotifier {
         prioritizeReady: prioritizeReady,
       );
 
+  String _clipText(String value, int maxLen) {
+    final trimmed = value.trim();
+    if (trimmed.length <= maxLen) return trimmed;
+    return trimmed.substring(0, maxLen);
+  }
+
   // --------------------------------------------------- ระบบแชทประสานงาน (บทที่ 1)
   Future<({ChatRoom? room, String? error})> openFoundationChat(
     Foundation foundation, {
@@ -1764,25 +1840,54 @@ class AppStore extends ChangeNotifier {
     if (!firebaseReady || me == null) {
       return (room: null, error: 'กรุณาเข้าสู่ระบบก่อนเริ่มการสนทนา');
     }
-    final roomId = 'foundation_${foundation.id}_${me.id}';
+    final safeFoundationId = _clipText(foundation.id, 80);
+    final roomId = 'foundation_${safeFoundationId}_${me.id}';
+
+    // ถ้ามีห้องแชทนี้อยู่ในแคชแบบ Real-time แล้ว เปิดทันทีโดยไม่ต้อง get ซ้ำ
+    for (final existing in chatRooms) {
+      if (existing.id == roomId) {
+        return (room: existing, error: null);
+      }
+    }
+
     final ref = _db.collection('chat_rooms').doc(roomId);
     try {
-      final snap = await ref.get();
-      if (snap.exists && snap.data() != null) {
-        return (room: ChatRoom.fromMap(snap.id, snap.data()!), error: null);
+      try {
+        final snap = await ref.get();
+        if (snap.exists && snap.data() != null) {
+          return (room: ChatRoom.fromMap(snap.id, snap.data()!), error: null);
+        }
+      } on FirebaseException catch (e) {
+        // Firestore Rules ที่เช็ก resource.data จะคืน permission-denied เมื่อเอกสารยังไม่มีอยู่
+        // จึงข้ามไปสร้างห้องใหม่ด้วย ref.set(...) (ใช้กฎ allow create)
+        if (e.code != 'permission-denied') rethrow;
       }
+
+      final safeTitle = _clipText(
+        foundation.name.isEmpty ? 'มูลนิธิช่วยเหลือสัตว์' : foundation.name,
+        150,
+      );
+      final safeSubtitle = _clipText(
+        contextTitle ?? 'ประสานงานกับ$safeTitle',
+        200,
+      );
       final room = ChatRoom(
         id: roomId,
         roomType: 'foundation',
-        title: foundation.name,
-        subtitle: contextTitle ?? 'ประสานงานกับ${foundation.name}',
-        foundationId: foundation.id,
-        participantUids: [me.id, 'foundation:${foundation.id}'],
-        participantNames: {me.id: me.name, foundation.id: foundation.name},
+        title: safeTitle,
+        subtitle: safeSubtitle,
+        foundationId: safeFoundationId,
+        participantUids: [me.id, _clipText('foundation:$safeFoundationId', 128)],
+        participantNames: {
+          me.id: _clipText(me.name, 100),
+          safeFoundationId: safeTitle,
+        },
         createdByUid: me.id,
-        lastMessage: 'เริ่มต้นการสนทนากับ${foundation.name}',
+        lastMessage: _clipText('เริ่มต้นการสนทนากับ$safeTitle', 1000),
       );
       await ref.set(room.toMap());
+      _directRoomMap[room.id] = room;
+      _rebuildChatRooms();
       return (room: room, error: null);
     } catch (e) {
       return (room: null, error: 'ไม่สามารถเปิดห้องแชทได้: $e');
@@ -1798,31 +1903,50 @@ class AppStore extends ChangeNotifier {
     if (!firebaseReady || me == null) {
       return (room: null, error: 'กรุณาเข้าสู่ระบบก่อนเริ่มการสนทนา');
     }
-    if (peerUid.isEmpty || peerUid == me.id) {
+    final cleanPeerUid = _clipText(peerUid, 128);
+    if (cleanPeerUid.isEmpty || cleanPeerUid == me.id) {
       return (room: null, error: 'ไม่สามารถส่งข้อความหาบัญชีของตัวเองได้');
     }
-    final pair = [me.id, peerUid]..sort();
+    final pair = [me.id, cleanPeerUid]..sort();
     final roomId = 'direct_${pair[0]}_${pair[1]}';
+
+    for (final existing in chatRooms) {
+      if (existing.id == roomId) {
+        return (room: existing, error: null);
+      }
+    }
+
     final ref = _db.collection('chat_rooms').doc(roomId);
     try {
-      final snap = await ref.get();
-      if (snap.exists && snap.data() != null) {
-        return (room: ChatRoom.fromMap(snap.id, snap.data()!), error: null);
+      try {
+        final snap = await ref.get();
+        if (snap.exists && snap.data() != null) {
+          return (room: ChatRoom.fromMap(snap.id, snap.data()!), error: null);
+        }
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') rethrow;
       }
+
+      final safePeerName = _clipText(
+        peerName.trim().isEmpty ? 'ผู้ใช้งาน HUG JORN' : peerName,
+        150,
+      );
       final room = ChatRoom(
         id: roomId,
         roomType: 'direct',
-        title: peerName.isEmpty ? 'ผู้ใช้งาน HUG JORN' : peerName,
-        subtitle: subtitle,
+        title: safePeerName,
+        subtitle: _clipText(subtitle, 200),
         participantUids: pair,
         participantNames: {
-          me.id: me.name,
-          peerUid: peerName.isEmpty ? 'ผู้ใช้งาน HUG JORN' : peerName,
+          me.id: _clipText(me.name, 100),
+          cleanPeerUid: safePeerName,
         },
         createdByUid: me.id,
         lastMessage: 'เริ่มต้นการสนทนา',
       );
       await ref.set(room.toMap());
+      _directRoomMap[room.id] = room;
+      _rebuildChatRooms();
       return (room: room, error: null);
     } catch (e) {
       return (room: null, error: 'ไม่สามารถเปิดห้องแชทได้: $e');
@@ -1843,7 +1967,7 @@ class AppStore extends ChangeNotifier {
 
   Future<String?> sendChatMessage(String roomId, String text) async {
     final me = currentUser;
-    final clean = text.trim();
+    final clean = _clipText(text, 1000);
     if (!firebaseReady || me == null) return 'กรุณาเข้าสู่ระบบก่อนส่งข้อความ';
     if (clean.isEmpty) return null;
     try {
@@ -1851,16 +1975,20 @@ class AppStore extends ChangeNotifier {
       final msg = ChatMessage(
         id: msgId,
         senderUid: me.id,
-        senderName: me.name,
+        senderName: _clipText(me.name, 100),
         senderRole: me.role.name,
         text: clean,
       );
       final roomRef = _db.collection('chat_rooms').doc(roomId);
       await roomRef.collection('messages').doc(msgId).set(msg.toMap());
-      await roomRef.update({
-        'lastMessage': clean,
-        'lastMessageAt': FieldValue.serverTimestamp(),
-      });
+      try {
+        await roomRef.update({
+          'lastMessage': clean,
+          'lastMessageAt': FieldValue.serverTimestamp(),
+        });
+      } catch (e) {
+        debugPrint('Update chat room lastMessage warning: $e');
+      }
       return null;
     } catch (e) {
       return 'ส่งข้อความไม่สำเร็จ: $e';

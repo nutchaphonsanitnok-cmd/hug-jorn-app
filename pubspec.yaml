@@ -1,7 +1,7 @@
 name: stray_animal_app
 description: ระบบบริหารจัดการข้อมูลและช่วยเหลือสัตว์จรจัดแบบมีส่วนร่วมผ่านโมบายแอปพลิเคชัน
 publish_to: 'none'
-version: 2.0.0+2
+version: 2.1.0+3
 
 environment:
   sdk: ^3.5.0
@@ -20,8 +20,10 @@ dependencies:
   firebase_auth: ^5.7.0    # ระบบยืนยันตัวตน Firebase Authentication (บทที่ 2.7.4.1)
   cloud_firestore: ^5.6.12  # ฐานข้อมูล Cloud Firestore แบบ Real-time (บทที่ 3.3.1)
   firebase_storage: ^12.4.4 # คลังจัดเก็บรูปภาพ Firebase Storage (บทที่ 3.3.2)
+  google_sign_in: ^6.2.2   # เข้าสู่ระบบ Google แบบ Native บน Android / iOS
   shared_preferences: ^2.5.6
-  web: ^1.1.2
+  http: ^1.2.2
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:

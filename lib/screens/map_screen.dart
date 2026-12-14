@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart' hide Path;
 
 import '../data/app_store.dart';
 import '../models/models.dart';
+import '../services/gemini_search_service.dart';
 import '../services/location_service.dart';
 import '../services/map_launcher.dart';
 import '../services/phone_launcher.dart';
@@ -40,10 +41,15 @@ class _MapScreenState extends State<MapScreen> {
   final _store = AppStore.instance;
   final _map = MapController();
   final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
 
   bool _mapReady = false;
   bool _locating = false;
+  bool _searchFocused = false;
   String _query = '';
+  bool _aiSearching = false;
+  GeminiSearchResult? _aiResult;
+  int _aiSeq = 0;
 
   // ตัวกรองหลายมิติบนแผนที่: ประเภทสัตว์ + ระดับเคส (เลือกผสมได้) + โหมดไล่สีความหนาแน่น
   AnimalType? _typeFilter; // null = ทั้งหมด, dog = หมา, cat = แมว
@@ -58,19 +64,68 @@ class _MapScreenState extends State<MapScreen> {
 
   int get _activeFilterCount =>
       (_typeFilter != null ? 1 : 0) +
-      (_statusFilters.isNotEmpty ? 1 : 0) +
-      (!_showStrayPins ? 1 : 0);
+      _statusFilters.length +
+      (!_showStrayPins ? 1 : 0) +
+      (!_showFoundations ? 1 : 0);
 
   @override
   void initState() {
     super.initState();
+    _searchFocus.addListener(_onSearchFocusChanged);
     _locate(silent: true);
+  }
+
+  void _onSearchFocusChanged() {
+    if (!mounted) return;
+    if (_searchFocused != _searchFocus.hasFocus) {
+      setState(() => _searchFocused = _searchFocus.hasFocus);
+    }
   }
 
   @override
   void dispose() {
+    _searchFocus.removeListener(_onSearchFocusChanged);
+    _searchFocus.dispose();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _runGeminiSearch() async {
+    final q = _searchCtrl.text.trim();
+    if (q.isEmpty) {
+      setState(() {
+        _query = '';
+        _aiResult = null;
+        _aiSearching = false;
+      });
+      return;
+    }
+    final seq = ++_aiSeq;
+    setState(() {
+      _query = q;
+      _aiSearching = true;
+    });
+    final res = await GeminiSearchService.search(
+      query: q,
+      strays: _store.strayByDistance(),
+      foundations: _store.nearestFoundations(),
+      userLocation: _store.userLocation,
+    );
+    if (!mounted || seq != _aiSeq) return;
+    setState(() {
+      _aiSearching = false;
+      _aiResult = res;
+    });
+  }
+
+  void _clearSearch() {
+    _aiSeq++;
+    _searchCtrl.clear();
+    setState(() {
+      _query = '';
+      _aiResult = null;
+      _aiSearching = false;
+    });
   }
 
   Future<void> _locate({bool silent = false}) async {
@@ -98,16 +153,33 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   List<StrayReport> _visibleStrays() {
-    final q = _query.trim().toLowerCase();
-    return _store.strayByDistance().where((s) {
+    final base = _store.strayByDistance().where((s) {
       if (_typeFilter != null && s.type != _typeFilter) return false;
       if (_statusFilters.isNotEmpty && !_statusFilters.contains(s.status)) {
         return false;
       }
-      if (q.isEmpty) return true;
-      return s.title.toLowerCase().contains(q) ||
-          s.symptoms.toLowerCase().contains(q) ||
-          s.status.label.toLowerCase().contains(q);
+      return true;
+    }).toList();
+
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return base;
+
+    final ai = _aiResult;
+    if (ai != null && ai.query.toLowerCase() == q) {
+      final byId = {for (final s in base) s.id: s};
+      return [
+        for (final id in ai.strayIds)
+          if (byId.containsKey(id)) byId[id]!,
+      ];
+    }
+
+    return base.where((s) {
+      final hay =
+          '${s.title} ${s.description} ${s.symptoms} ${s.status.label} ${s.typeLabel} ${s.coatColor} ${s.pattern}'
+              .toLowerCase();
+      if (hay.contains(q)) return true;
+      if (q.contains('หมา') && hay.contains('สุนัข')) return true;
+      return false;
     }).toList();
   }
 
@@ -370,6 +442,16 @@ class _MapScreenState extends State<MapScreen> {
     final q = _query.trim().toLowerCase();
     final list = _store.nearestFoundations();
     if (q.isEmpty) return list;
+
+    final ai = _aiResult;
+    if (ai != null && ai.query.toLowerCase() == q) {
+      final byId = {for (final f in list) f.id: f};
+      return [
+        for (final id in ai.foundationIds)
+          if (byId.containsKey(id)) byId[id]!,
+      ];
+    }
+
     return list
         .where((f) =>
             f.name.toLowerCase().contains(q) ||
@@ -522,6 +604,8 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     final topPad = MediaQuery.paddingOf(context).top;
+    final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final isTypingSearch = _searchFocused || viewInsetsBottom > 80;
 
     return ListenableBuilder(
       listenable: _store,
@@ -557,10 +641,15 @@ class _MapScreenState extends State<MapScreen> {
                   maxZoom: 19,
                   backgroundColor: _mapStyle.backgroundColor,
                   onMapReady: () => _mapReady = true,
-                  onTap: (_, __) => setState(() {
-                    _selectedStray = null;
-                    _selectedFoundation = null;
-                  }),
+                  onTap: (_, __) {
+                    if (_searchFocus.hasFocus) {
+                      _searchFocus.unfocus();
+                    }
+                    setState(() {
+                      _selectedStray = null;
+                      _selectedFoundation = null;
+                    });
+                  },
                 ),
                 children: [
                   buildAppTileLayer(_mapStyle, context: context),
@@ -651,158 +740,176 @@ class _MapScreenState extends State<MapScreen> {
               left: 14,
               right: 14,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildFloatingSearchBar(strays.length),
-                  const SizedBox(height: 10),
-                  _buildFilterChipsRow(),
+                  _buildFloatingSearchBar(),
+                  if (!isTypingSearch) ...[
+                    const SizedBox(height: 10),
+                    _buildFilterChipsRow(),
+                    if (_aiResult != null && _query.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      _buildAiSummaryBanner(_aiResult!),
+                    ],
+                  ] else if (_query.isNotEmpty || _aiSearching) ...[
+                    const SizedBox(height: 8),
+                    _buildSearchOverlayPanel(strays, foundations),
+                  ],
                 ],
               ),
             ),
 
-            // 3. ปุ่มเปลี่ยนเลเยอร์แผนที่ด้านขวาบน (ใต้ชิปกรอง เหมือน Google Maps)
-            Positioned(
-              top: topPad + 124,
-              right: 14,
-              child: _MapCircleButton(
-                tooltip: 'เปลี่ยนรูปแบบแผนที่และเลเยอร์',
-                icon: Icons.layers_outlined,
-                badgeDot: _mapStyle != AppMapStyle.friendly,
-                onTap: _openMapLayerSheet,
-              ),
-            ),
-
-            // 4. ปุ่มเครื่องมือด้านขวา (ซูม +/- และ ปุ่มตำแหน่งฉัน) เหนือการ์ดล่าง
-            Positioned(
-              right: 14,
-              bottom: (activeStray != null || selectedFoundation != null)
-                  ? kNavBarSpace + 126
-                  : kNavBarSpace + 18,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // ปุ่มซูม +/- รวมแท่งกลมสีขาว
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.14),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        InkWell(
-                          borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(24)),
-                          onTap: () => _zoomBy(1.0),
-                          child: const SizedBox(
-                            width: 44,
-                            height: 40,
-                            child: Icon(Icons.add,
-                                size: 22, color: Color(0xFF3C4043)),
-                          ),
-                        ),
-                        const SizedBox(
-                          width: 24,
-                          child: Divider(height: 1, color: Color(0xFFE8EAED)),
-                        ),
-                        InkWell(
-                          borderRadius: const BorderRadius.vertical(
-                              bottom: Radius.circular(24)),
-                          onTap: () => _zoomBy(-1.0),
-                          child: const SizedBox(
-                            width: 44,
-                            height: 40,
-                            child: Icon(Icons.remove,
-                                size: 22, color: Color(0xFF3C4043)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _MapCircleButton(
-                    tooltip: 'ตำแหน่งปัจจุบันของฉัน',
-                    icon: Icons.my_location,
-                    iconColor: _store.hasRealLocation
-                        ? _googleBlue
-                        : const Color(0xFF3C4043),
-                    loading: _locating,
-                    onTap: () => _locate(silent: false),
-                  ),
-                ],
-              ),
-            ),
-
-            // 5. แถบสเกลสีความหนาแน่น (เขียว->เหลือง->ส้ม->แดง) + ป้ายเครดิตแผนที่
-            Positioned(
-              left: 14,
-              bottom: (activeStray != null || selectedFoundation != null)
-                  ? kNavBarSpace + 126
-                  : kNavBarSpace + 18,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_showDensityHeatmap)
-                    DensityGradientLegend(caseCount: strays.length),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      _mapStyle.attribution,
-                      style:
-                          const TextStyle(fontSize: 9.5, color: AppColors.muted),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // 6. การ์ดสรุปสถานที่ด้านล่างแบบ Google Maps Place Card (เหนือ PillNavBar)
-            if (selectedFoundation != null)
+            // 3. ปุ่มเปลี่ยนเลเยอร์แผนที่ด้านขวาบน (ซ่อนขณะกำลังพิมพ์ค้นหา)
+            if (!isTypingSearch)
               Positioned(
-                left: 14,
+                top: topPad + 124,
                 right: 14,
-                bottom: kNavBarSpace,
-                child: _FoundationPreviewCard(
-                  foundation: selectedFoundation,
-                  onClose: () => setState(() => _selectedFoundation = null),
+                child: _MapCircleButton(
+                  tooltip: 'เปลี่ยนรูปแบบแผนที่และเลเยอร์',
+                  icon: Icons.layers_outlined,
+                  badgeDot: _mapStyle != AppMapStyle.friendly,
+                  onTap: _openMapLayerSheet,
                 ),
-              )
-            else if (activeStray != null)
+              ),
+
+            // 4-6. รวมกลุ่มด้านล่าง (ความหนาแน่น + เครดิตแผนที่ + ปุ่มซูม/GPS + การ์ดสรุป)
+            // ซ้อนใน Column เดียวกันเพื่อไม่ให้ทับกันหรือขาดหาย และซ่อนทั้งหมดขณะกำลังพิมพ์ค้นหา
+            if (!isTypingSearch)
               Positioned(
                 left: 14,
                 right: 14,
                 bottom: kNavBarSpace,
-                child: _StrayCard(
-                  report: activeStray,
-                  currentIndex: activeStrayIndex,
-                  totalCount: strays.length,
-                  onPrev: strays.length > 1
-                      ? () {
-                          final prev = (activeStrayIndex - 1 + strays.length) %
-                              strays.length;
-                          _focusStray(strays[prev]);
-                        }
-                      : null,
-                  onNext: strays.length > 1
-                      ? () {
-                          final next = (activeStrayIndex + 1) % strays.length;
-                          _focusStray(strays[next]);
-                        }
-                      : null,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        // ด้านซ้าย: แถบความหนาแน่น + ป้ายเครดิตแผนที่
+                        Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_showDensityHeatmap) ...[
+                                DensityGradientLegend(caseCount: strays.length),
+                                const SizedBox(height: 6),
+                              ],
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  _mapStyle.attribution,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 9.5,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        // ด้านขวา: ปุ่มซูม +/- และ ปุ่มตำแหน่งฉัน
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(24),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.14),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 3),
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  InkWell(
+                                    borderRadius: const BorderRadius.vertical(
+                                        top: Radius.circular(24)),
+                                    onTap: () => _zoomBy(1.0),
+                                    child: const SizedBox(
+                                      width: 44,
+                                      height: 40,
+                                      child: Icon(Icons.add,
+                                          size: 22, color: Color(0xFF3C4043)),
+                                    ),
+                                  ),
+                                  const SizedBox(
+                                    width: 24,
+                                    child: Divider(
+                                        height: 1, color: Color(0xFFE8EAED)),
+                                  ),
+                                  InkWell(
+                                    borderRadius: const BorderRadius.vertical(
+                                        bottom: Radius.circular(24)),
+                                    onTap: () => _zoomBy(-1.0),
+                                    child: const SizedBox(
+                                      width: 44,
+                                      height: 40,
+                                      child: Icon(Icons.remove,
+                                          size: 22, color: Color(0xFF3C4043)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            _MapCircleButton(
+                              tooltip: 'ตำแหน่งปัจจุบันของฉัน',
+                              icon: Icons.my_location,
+                              iconColor: _store.hasRealLocation
+                                  ? _googleBlue
+                                  : const Color(0xFF3C4043),
+                              loading: _locating,
+                              onTap: () => _locate(silent: false),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    if (selectedFoundation != null) ...[
+                      const SizedBox(height: 10),
+                      _FoundationPreviewCard(
+                        foundation: selectedFoundation,
+                        onClose: () =>
+                            setState(() => _selectedFoundation = null),
+                      ),
+                    ] else if (activeStray != null) ...[
+                      const SizedBox(height: 10),
+                      _StrayCard(
+                        report: activeStray,
+                        currentIndex: activeStrayIndex,
+                        totalCount: strays.length,
+                        onPrev: strays.length > 1
+                            ? () {
+                                final prev =
+                                    (activeStrayIndex - 1 + strays.length) %
+                                        strays.length;
+                                _focusStray(strays[prev]);
+                              }
+                            : null,
+                        onNext: strays.length > 1
+                            ? () {
+                                final next =
+                                    (activeStrayIndex + 1) % strays.length;
+                                _focusStray(strays[next]);
+                              }
+                            : null,
+                      ),
+                    ],
+                  ],
                 ),
               ),
           ],
@@ -811,7 +918,7 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  Widget _buildFloatingSearchBar(int visibleCount) {
+  Widget _buildFloatingSearchBar() {
     return Container(
       height: 50,
       decoration: BoxDecoration(
@@ -828,15 +935,36 @@ class _MapScreenState extends State<MapScreen> {
       child: Row(
         children: [
           const SizedBox(width: 14),
-          const Icon(Icons.search, color: Color(0xFF5F6368), size: 22),
+          if (_searchFocused)
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => _searchFocus.unfocus(),
+              child: const Padding(
+                padding: EdgeInsets.all(2),
+                child: Icon(Icons.arrow_back, color: Color(0xFF5F6368), size: 22),
+              ),
+            )
+          else
+            const Icon(Icons.search, color: Color(0xFF5F6368), size: 22),
           const SizedBox(width: 10),
           Expanded(
             child: TextField(
               controller: _searchCtrl,
-              onChanged: (v) => setState(() => _query = v),
+              focusNode: _searchFocus,
+              textInputAction: TextInputAction.search,
+              onChanged: (v) {
+                setState(() {
+                  _query = v;
+                  if (v.trim().isEmpty) {
+                    _aiResult = null;
+                    _aiSearching = false;
+                  }
+                });
+              },
+              onSubmitted: (_) => _runGeminiSearch(),
               style: const TextStyle(fontSize: 14, color: AppColors.brown),
               decoration: const InputDecoration(
-                hintText: 'ค้นหาสัตว์จรจัด อาการ หรือมูลนิธิ...',
+                hintText: 'ค้นหาสัตว์ อาการ หรือถาม Gemini AI...',
                 hintStyle: TextStyle(color: Color(0xFF70757A), fontSize: 14),
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
@@ -847,54 +975,249 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
           ),
-          if (_query.isNotEmpty)
+          if (_aiSearching)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10),
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: _googleBlue,
+                ),
+              ),
+            )
+          else if (_query.isNotEmpty) ...[
             IconButton(
+              tooltip: 'ค้นหาด้วย Gemini AI',
+              visualDensity: VisualDensity.compact,
+              onPressed: _runGeminiSearch,
+              icon: const Icon(
+                Icons.auto_awesome,
+                size: 19,
+                color: _googleBlue,
+              ),
+            ),
+            IconButton(
+              tooltip: 'ล้างคำค้นหา',
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.close, size: 18, color: Color(0xFF5F6368)),
-              onPressed: () {
-                _searchCtrl.clear();
-                setState(() => _query = '');
-              },
-            )
-          else
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE8F0FE),
-                borderRadius: BorderRadius.circular(14),
+              onPressed: _clearSearch,
+            ),
+          ],
+          if (!_searchFocused) ...[
+            const SizedBox(width: 2),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Badge(
+                isLabelVisible: _activeFilterCount > 0,
+                label: Text('$_activeFilterCount'),
+                child: IconButton(
+                  tooltip: 'ฟิลเตอร์การกรองและโหมดความหนาแน่น',
+                  visualDensity: VisualDensity.compact,
+                  style: IconButton.styleFrom(
+                    backgroundColor: _activeFilterCount > 0
+                        ? _googleBlue
+                        : const Color(0xFFF1F3F4),
+                    foregroundColor: _activeFilterCount > 0
+                        ? Colors.white
+                        : const Color(0xFF3C4043),
+                  ),
+                  icon: const Icon(Icons.tune, size: 19),
+                  onPressed: _openFilterSheet,
+                ),
               ),
-              child: Text(
-                '$visibleCount เคส',
+            ),
+          ] else
+            const SizedBox(width: 6),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAiSummaryBanner(GeminiSearchResult ai) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _googleBlue.withValues(alpha: 0.3)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.auto_awesome, size: 16, color: _googleBlue),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              ai.summary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.brown,
+              ),
+            ),
+          ),
+          InkWell(
+            onTap: _clearSearch,
+            child: const Padding(
+              padding: EdgeInsets.all(2),
+              child: Icon(Icons.close, size: 16, color: AppColors.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchOverlayPanel(
+    List<StrayReport> strays,
+    List<Foundation> foundations,
+  ) {
+    final maxH = (MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom -
+            MediaQuery.paddingOf(context).top -
+            96)
+        .clamp(120.0, 340.0);
+
+    return Container(
+      constraints: BoxConstraints(maxHeight: maxH),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            // ปุ่มเรียก Gemini AI วิเคราะห์คำค้นหา
+            ListTile(
+              dense: true,
+              leading: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE8F0FE),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: _aiSearching
+                    ? const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: _googleBlue,
+                        ),
+                      )
+                    : const Icon(Icons.auto_awesome,
+                        size: 18, color: _googleBlue),
+              ),
+              title: Text(
+                _aiSearching
+                    ? 'Gemini AI กำลังวิเคราะห์คำค้นหา...'
+                    : 'ค้นหาอัจฉริยะด้วย Gemini AI: "${_query.trim()}"',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: _googleBlue,
                 ),
               ),
+              subtitle: _aiResult != null &&
+                      _aiResult!.query.toLowerCase() ==
+                          _query.trim().toLowerCase()
+                  ? Text(
+                      _aiResult!.summary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 11.5, color: AppColors.brown),
+                    )
+                  : const Text(
+                      'แตะหรือกดปุ่มค้นหาบนแป้นพิมพ์เพื่อให้ AI ช่วยจับคู่สัตว์/อาการ/มูลนิธิ',
+                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    ),
+              onTap: _aiSearching ? null : _runGeminiSearch,
             ),
-          const SizedBox(width: 4),
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Badge(
-              isLabelVisible: _activeFilterCount > 0,
-              label: Text('$_activeFilterCount'),
-              child: IconButton(
-                tooltip: 'ฟิลเตอร์การกรองและโหมดความหนาแน่น',
-                visualDensity: VisualDensity.compact,
-                style: IconButton.styleFrom(
-                  backgroundColor: _activeFilterCount > 0
-                      ? _googleBlue
-                      : const Color(0xFFF1F3F4),
-                  foregroundColor: _activeFilterCount > 0
-                      ? Colors.white
-                      : const Color(0xFF3C4043),
+            if (foundations.isNotEmpty || strays.isNotEmpty)
+              const Divider(height: 1, color: AppColors.border),
+            for (final f in foundations.take(3))
+              ListTile(
+                dense: true,
+                leading: const CircleAvatar(
+                  radius: 16,
+                  backgroundColor: Color(0xFFE8F0FE),
+                  child: Icon(Icons.home_work_outlined,
+                      size: 16, color: _googleBlue),
                 ),
-                icon: const Icon(Icons.tune, size: 19),
-                onPressed: _openFilterSheet,
+                title: Text(
+                  f.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'มูลนิธิ · ห่าง ${formatDistance(_store.distanceTo(f.location))}',
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                ),
+                onTap: () {
+                  _searchFocus.unfocus();
+                  _focusFoundation(f);
+                },
               ),
-            ),
-          ),
-        ],
+            for (final s in strays.take(6))
+              ListTile(
+                dense: true,
+                leading: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: pinColor(s.status).withValues(alpha: 0.16),
+                  child: Icon(Icons.pets, size: 16, color: pinColor(s.status)),
+                ),
+                title: Text(
+                  s.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  '${s.status.label} · ห่าง ${formatDistance(_store.distanceTo(s.location))}',
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                ),
+                onTap: () {
+                  _searchFocus.unfocus();
+                  _focusStray(s);
+                },
+              ),
+            if (!_aiSearching && strays.isEmpty && foundations.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(14),
+                child: Text(
+                  'ไม่พบรายการที่ตรงตรงตัว ลองกด "ค้นหาอัจฉริยะด้วย Gemini AI" ด้านบนได้เลยครับ',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

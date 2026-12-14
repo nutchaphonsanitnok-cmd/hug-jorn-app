@@ -803,7 +803,8 @@ service cloud.firestore {
     // 8. ระบบแชทสื่อสารแบบเรียลไทม์ (chat_rooms และ messages) — Version 2
     match /chat_rooms/{roomId} {
       allow read: if isSignedIn() && (
-        request.auth.uid in resource.data.participantUids
+        resource == null
+        || request.auth.uid in resource.data.participantUids
         || (resource.data.roomType == 'foundation' && isFoundation())
         || isAdmin()
       );
